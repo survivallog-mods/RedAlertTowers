@@ -962,7 +962,7 @@ git commit -m "docs：囤鼠桃园文档与清单同步拆分（线圈、光棱�
   { "type": "GameCore.HotUpdate.Battle.Logic.Zombie", "method": "TakeHpDamage", "params": 1 },
   { "type": "GameCore.HotUpdate.Battle.Logic.PowerManager", "method": "ConsumeStoredPower", "params": 1 },
   { "type": "GameCore.HotUpdate.Battle.Logic.TowerDeviceComponent", "method": "RecordFireConsumption", "params": 2 },
-  { "type": "GameCore.HotUpdate.Battle.Show.TowerDefenseShowManager", "method": "PlayStrikeFx", "params": 2 },
+  { "type": "GameCore.HotUpdate.Battle.Show.TowerDefenseShowManager", "method": "PlayStrikeFx", "params": 3 },
   { "type": "GameCore.HotUpdate.Battle.BattleResource", "method": "LoadGameObject", "params": 1 },
   { "type": "GameCore.HotUpdate.Battle.BattleResource", "method": "LoadGameObject", "params": 3 },
   { "type": "GameCore.HotUpdate.Battle.BattleResource", "method": "LoadGameObject", "params": 5 }
@@ -980,7 +980,7 @@ git commit -m "docs：囤鼠桃园文档与清单同步拆分（线圈、光棱�
 | `_Config_DefenseLv_Dict` | `Config_DefenseLv` | `unlock_recipes`、`Info_Local` |
 | `_Config_GlobalSetting_Dict` | `Config_GlobalSetting` | `Params3`（被咬规则串、修理算料串） |
 
-字段名用 `grep -ohE '\b(t|f|i|p|lv4)\.[A-Z][A-Za-z_0-9]+ ?=' SurvivalLog.RedAlertTowers/{TeslaCoil,PrismTower}.cs` 取并集后去重、去掉前缀，再与 `CoilLink.cs` 里写入配置行的字段核对。`nativeSigs` 为空数组。`apis` 写三条自由文本：`CoilLink` 写配置行并直调官方 `TowerDeviceComponent.OnInit` 重快照（原 EndlessGuard 条目那一项原文）；`PrismForward` 的那一项原文；`DeviceBiteRule 改写 GlobalSetting TowerZombieAttackDevice.Params3（追加 99006/99007 的全部僵尸类型条目）`。
+字段名用 `grep -ohE '\b(t|f|i|p|lv4)\.[A-Za-z_][A-Za-z_0-9]+ ?=' SurvivalLog.RedAlertTowers/{TeslaCoil,PrismTower}.cs` 取并集后去重、去掉前缀，再与 `CoilLink.cs` 里写入配置行的字段核对。`nativeSigs` 为空数组。`apis` 写三条自由文本：`CoilLink` 写配置行并直调官方 `TowerDeviceComponent.OnInit` 重快照（原 EndlessGuard 条目那一项，去掉其中已不成立的「`Zombie.TakeHpDamage` 不挂」——红警仓对该方法挂了两个只读前缀）；`PrismForward` 的那一项同样去掉「不挂」的说法；`DeviceBiteRule 改写 GlobalSetting TowerZombieAttackDevice.Params3（追加 99006/99007 的全部僵尸类型条目）`。登记约定：`params` 记**游戏方法的总参数个数**（`PlayStrikeFx` 是 3，虽然后缀只用到前两个）。
 
 - [ ] **Step 3: 验证**
 
