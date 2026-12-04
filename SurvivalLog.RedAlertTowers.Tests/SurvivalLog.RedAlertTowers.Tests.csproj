@@ -12,6 +12,8 @@
   <ItemGroup>
     <Compile Include="../DefenseShared/ModDevices.cs" />
     <Compile Include="../DefenseShared/ModDevices.Tests.cs" />
+    <Compile Include="../SurvivalLog.RedAlertTowers/CoilLinkMath.cs" />
+    <Compile Include="../SurvivalLog.RedAlertTowers/PrismForwardMath.cs" />
   </ItemGroup>
 
   <ItemGroup>
