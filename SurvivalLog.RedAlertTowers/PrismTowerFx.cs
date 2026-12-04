@@ -10,7 +10,7 @@ namespace SurvivalLog.RedAlertTowers;
 
 /// <summary>
 /// 光棱塔特效组件（挂模型根）：待机镜组旋转 + 能量柱 / 镜面呼吸辉光 + 警戒扫描；只在收到本塔的 PrismFired（与伤害同帧）时画开火。
-/// 形态绘制全部委托 PrismFxPainter（与离线自测共用源码，改外观只动 ModShared）。
+/// 形态绘制全部委托 PrismFxPainter（与离线自测共用源码，改外观只动 FxShared）。
 /// 事件载荷是回收对象：收到即拷贝到本组件的列表，下一次开火前不再依赖它。
 /// </summary>
 internal sealed class PrismTowerFx : MonoBehaviour

@@ -34,7 +34,7 @@
 
 | 节.键 | 默认 | 说明（人话） |
 |---|---|---|
-| General.Enabled | true | 总开关：false=停用本 mod 全部功能（重启后完全生效） |
+| General.Enabled | true | 总开关：false=停用本 mod 全部功能（重启后完全生效）。注意：存档里已摆的线圈 / 光棱塔在总开关关闭后同样没有配置行（等同于卸载本 mod），关闭前请先拆掉。 |
 
 ## 六、English
 
@@ -53,7 +53,7 @@ Config rows are injected in memory only — no game files modified, no custom sa
 Survival Log (Steam AppID 4164790) + BepInEx 6 IL2CPP. Drop `SurvivalLog.RedAlertTowers.dll` into `BepInEx\plugins\` and restart the game (both 3D model bundles are embedded in the DLL and unpack to `BepInEx\plugins\RedAlertTowers\assets\` automatically). Uninstall: dismantle placed coils and prism towers in your save first, delete `SurvivalLog.RedAlertTowers.dll`, and optionally delete `BepInEx\plugins\RedAlertTowers\assets\`.
 
 **Configuration**
-Config file: `BepInEx\config\com.local.survivallog.redalerttowers.cfg`. Only contains `General.Enabled` (default `true`, master switch).
+Config file: `BepInEx\config\com.local.survivallog.redalerttowers.cfg`. Only contains `General.Enabled` (default `true`, master switch). Note: coils and prism towers already placed in a save lose their config rows when the master switch is off (same as uninstalling) — dismantle them before switching it off.
 
 **Credits**
 By Night (Douyin 166660371). Free for personal use. Do NOT re-upload or redistribute anywhere without permission.

@@ -33,7 +33,6 @@ internal static class PrismTower
     private const string PackageModel = "Assets/RuntimeAssets/Prefabs/Furniture/P_Paperbox_009_S1_M02";
 
     internal static bool TryInjectFast() => EnsureTables();
-    internal static void OnStep() => EnsureTables();
 
     private static bool EnsureTables()
     {

@@ -12,7 +12,7 @@ namespace SurvivalLog.RedAlertTowers;
 
 /// <summary>
 /// 磁暴线圈特效组件（挂模型根）：扫目标 / 取丧尸躯干中心 / 状态机 / 与设备真实开火对拍。
-/// 形态绘制全部委托 TeslaFxPainter（与离线自测共用源码，改外观只动 ModShared）。
+/// 形态绘制全部委托 TeslaFxPainter（与离线自测共用源码，改外观只动 FxShared）。
 /// 节奏：待机=贴环电弧持续跳，射程内有目标则加强（警戒）；只在收到本塔的 CoilFired（与伤害同帧）时放电。
 /// 链电路径=TeslaFxGeo.Chain：只走本次开火实际掉血的丧尸（CoilFirePipeline.CoilFired），由近到远逐只串联，最多 5 只——
 /// 特效范围与攻击范围因此恒等；待机警戒的索敌半径读配置行射程（与官方 FireDevice 同口径：逻辑坐标水平距离）。

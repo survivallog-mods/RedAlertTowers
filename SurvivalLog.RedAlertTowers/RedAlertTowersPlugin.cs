@@ -83,9 +83,13 @@ internal static class WorldGeneration
     /// <summary>每帧读一次 BaseSingleton&lt;BattleLogicWorld&gt;.IsInstanceCreated，从假变真时代数加一。</summary>
     internal static void Poll()
     {
-        var created = GameCore.HotUpdate.BaseSingleton<BattleLogicWorld>.IsInstanceCreated;
-        if (created && !_prev) _gen++;
-        _prev = created;
+        try
+        {
+            var created = GameCore.HotUpdate.BaseSingleton<BattleLogicWorld>.IsInstanceCreated;
+            if (created && !_prev) _gen++;
+            _prev = created;
+        }
+        catch { }
     }
 }
 

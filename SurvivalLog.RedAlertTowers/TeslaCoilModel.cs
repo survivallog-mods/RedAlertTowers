@@ -140,7 +140,11 @@ internal static class TeslaCoilModel
         try
         {
             using var s = typeof(TeslaCoilModel).Assembly.GetManifestResourceStream(resource);
-            if (s == null) return;
+            if (s == null)
+            {
+                Trace("[" + tag + "] bundle resource missing: " + resource);
+                return;
+            }
             var fi = new FileInfo(path);
             if (fi.Exists && fi.Length == s.Length) return;
             var dir = Path.GetDirectoryName(path);

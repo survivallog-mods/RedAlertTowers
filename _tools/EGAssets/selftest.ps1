@@ -1,4 +1,4 @@
-﻿# 磁暴线圈特效离线自测：把 ModShared/TeslaFx*.cs（mod 运行时用的同一份源码）同步到 Assets/Shared，
+﻿# 磁暴线圈特效离线自测：把 FxShared/TeslaFx*.cs（mod 运行时用的同一份源码）同步到 Assets/Shared，
 # 再跑 EGFxSelfTest：几何断言 + URP 下出图（待机×6/充能/放电/冷却）。改特效先过这里，再部署。
 # 用法：.\selftest.ps1            （出图在 _candidates\tesla-coil\urp\fx_v2\）
 param([string]$Unity = "", [string]$Method = "EGAssets.EGTeslaCoil.FxSelfTest")

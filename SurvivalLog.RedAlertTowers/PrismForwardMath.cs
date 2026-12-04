@@ -34,7 +34,7 @@ internal static class PrismForwardMath
     internal const float DiffusionBase = 0.3f, DiffusionStep = 0.05f;
 
     /// <summary>扩散半径（格 = 世界单位，含边界）。
-    /// 光波终态半径须同值（ModShared/PrismFxGeo.DiffusionRadius，共享源码不能引用 mod 程序集，两处须同步改）。</summary>
+    /// 光波终态半径须同值（FxShared/PrismFxGeo.cs，共享源码不能引用 mod 程序集，两处须同步改）。</summary>
     internal const float DiffusionRadius = 2f;
 
     /// <summary>同层判定：|Δy| ≤ 此值视为同层（每一条支援连线、扩散都按它判）。</summary>

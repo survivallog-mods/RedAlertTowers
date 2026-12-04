@@ -11,7 +11,8 @@ namespace SurvivalLog.RedAlertTowers;
 /// 机制裁定：原方法全量照跑、其余路径零扰动；选 POSTFIX 而非 PREFIX 的理由：PREFIX skip 需自补三重载的
 /// SetParent/AddDict 语义（漂移面更大）。资源名走子串宽松匹配（家具行 ResName 原样进 LoadGameObject 的具体串格式无旁证，
 /// 全路径/裸名两种可能都兼容）。失败模式（两态均隔离）：补丁未挂载（interop 漂移/签名变化）→ 原方法照常返 null →
-/// 官方兜底盒 + VerifyPatches 核验 trace 告警；postfix 内异常 → catch 后原样放行 __result，游戏无感。
+/// 官方兜底盒，留痕靠入口 Load() 逐类挂载的「patch 挂载失败」trace（VerifyPatches 只在 SupplyCore 里被调用——三个重载
+/// 全没挂上时它跑不到，只在还有 postfix 在跑时才核验告警）；postfix 内异常 → catch 后原样放行 __result，游戏无感。
 /// 校验口径：VerifyPatches 双重核验=①三重载 postfix 在挂（PatchInfo.Postfixes）②我方 Postfix 的 __result 参数 IsByRef
 ///（ref 缺失=回写无效的静态防线）；postfix 内打印≠回写成功的终证是场景出现该实例而非兜底盒，作者试玩核对。
 /// 注意：[HarmonyPatch] 只挂在下方三个嵌套补丁类上（RedAlertTowersPlugin.Load 逐类自动装配按该特性扫描）；
