@@ -568,7 +568,7 @@ internal static class DeviceBiteRule
     internal static void OnStep();                 // = EnsureBiteByAllCoverage()，每 2 秒幂等复核
     internal static Zombie BitingZombie;           // 「正在执行 ApplyZombieBite」窗口标记
 }
-// 同文件三个 [HarmonyPatch] 类：
+// 同文件两个 [HarmonyPatch] 类：
 //   BiteWindowPatch       → TowerCombatManager.ApplyZombieBite(Zombie)        Prefix 置标记 / Postfix 清标记
 //   DeviceBiteDamagePatch → TowerCombatManager.GetDeviceBiteDamage(int, int)  Postfix(int __1, ref int __result)
 // 入口文件内另加：RaTicker（2 秒主巡检）、RaFastTicker（0.25 秒快注入）、WorldGeneration（换档检测）
