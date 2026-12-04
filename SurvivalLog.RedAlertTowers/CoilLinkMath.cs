@@ -6,7 +6,7 @@ namespace SurvivalLog.RedAlertTowers;
 /// 磁暴线圈联动增伤——纯数值内核（Task 1，spec §2.1/§2.2/§2.4：
 /// docs/superpowers/specs/2026-11-29-coil-link-damage-design.md）。在场台数 → 档位 → 倍率/攻击力，
 /// 后续巡检、配置行写入全部消费本类，不自带逻辑。
-/// 纯托管 BCL 代码：零 BepInEx/Il2Cpp/UnityEngine 引用——Tests 工程按单文件链接（与 DeviceXpMath 同模式）。
+/// 纯托管 BCL 代码：零 BepInEx/Il2Cpp/UnityEngine 引用——Tests 工程按单文件链接（与 PrismForwardMath 同模式）。
 /// 约定：档位 1..5；倍率表下标=档位−1；取整一律 Math.Round(..., MidpointRounding.AwayFromZero)。
 /// </summary>
 internal static class CoilLinkMath
