@@ -23,6 +23,9 @@
 
   <ItemGroup>
     <EmbeddedResource Include="modcenter.json" />
+    <EmbeddedResource Include="Resources\eg_tesla_coil.png" />
+    <EmbeddedResource Include="Resources\eg_prism_tower.png" />
+    <EmbeddedResource Include="Resources\eg_buff_coil_link.png" />
   </ItemGroup>
 
   <ItemGroup>
