@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using SurvivalLog.DefenseShared;
 using SurvivalLog.ModShared;
 using GameCore.HotUpdate.Battle.Logic;    // Furniture / BaseAgent / BattleLogicWorld / TowerDeviceComponent
 
