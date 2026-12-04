@@ -43,7 +43,7 @@ spec 没有点名、但真机会咬人的五种情况。每一条都挂到了拥
 
 1. **同装后两边的规则串追加互相覆盖**（被咬规则串、修理算料串）——应当两边的条目都在。任务 5、任务 8 各有一步走读确认「读当前串再追加」；实机由任务 12 的 V7 验证。
 2. **囤鼠桃园的派生等级行（99112–99155）仍要被悬停放行、被咬、修理、自愈认领**——钩子漏注入就会整体失效。任务 2 的 `BaseCfgOfHook_FoldsDerivedRowsIntoBaseDevice` 与 `ExtraDevicesHook_AddsCandidatesOutsideRegistry` 钉住，任务 7 把同一份测试链接进囤鼠桃园；实机由任务 12 的 V3 验证。
-3. **红警防线的总开关关着时，线圈 / 光棱塔不动作，且不留下未还原的临时写入**。任务 4 有一步走读确认所有补丁门都读 `RedAlertTowersPlugin.Enabled`；实机由任务 12 的 V4 验证。
+3. **红警防线的总开关关着时，线圈 / 光棱塔不动作，且不留下未还原的临时写入**。任务 4 有一步走读确认所有补丁门都读 `RedAlertTowersPlugin.Enabled`；实机由任务 12 的 V4 验证。已知例外见任务 4 Step 5（线圈单笔耗电的两个补丁与光棱塔命中音，源仓既有行为，保持不改）。
 4. **模型包解压失败**（目录只读、磁盘满）——应当落 trace、退回官方结果、不崩。任务 6 有一步走读确认 `EnsureBundleFile` 整体包在 try/catch 里。
 5. **存档里有线圈但没装红警防线**——玩家通过在线更新只升级了囤鼠桃园。任务 12 的 V6 用复制存档记录实际现象，决定发版文案（spec §9 第 4 条）。
 
@@ -528,6 +528,7 @@ public sealed class RedAlertTowersPlugin : BasePlugin
 
 Run: `grep -n --include=*.cs "GateOn\|Enabled" SurvivalLog.RedAlertTowers/`
 检查：`CoilFirePipeline`、`PrismForward`、`TeslaCoilModel`、`PrismTowerModel` 里每个会写游戏状态或发事件的入口都读 `RedAlertTowersPlugin.Enabled`（Review Focus 3）。
+**已知例外（不计入，源仓原样保持）**：`CoilPowerCostPatch` / `CoilPowerRecordPatch`（线圈单笔耗电，只受线圈开火窗口约束）与 `PrismHitSoundPatch`（光棱塔命中音）。它们在源仓里就不读总开关；启动前关开关时表不注入、场上没有线圈 / 光棱塔，不会触发；局中关开关则本局内仍生效，重启后干净。这是拆分时登记的既有行为，不是本次引入——是否补门由作者另定（在开窗处加一个 `GateOn()` 即可管住两个耗电补丁）。
 
 - [ ] **Step 6: 验证**
 
