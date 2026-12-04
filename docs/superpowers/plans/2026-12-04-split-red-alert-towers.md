@@ -78,7 +78,7 @@ Run（Git Bash）: `cp "$EG/LICENSE" "$EG/release.ps1" . && mkdir -p ModShared S
 
 - [ ] **Step 4: 迁入文档**
 
-Run: `cp "$EG"/docs/superpowers/specs/{2026-11-29-coil-link-damage-design.md,2026-12-01-prism-tower-design.md,2026-12-03-defense-towers-design.md} docs/superpowers/specs/ && cp -r "$EG/docs/superpowers/specs/assets/2026-12-01-prism-tower" docs/superpowers/specs/ && cp "$EG"/docs/superpowers/plans/{2026-11-29-coil-link-damage.md,2026-12-01-prism-tower.md} docs/superpowers/plans/`
+Run: `cp "$EG"/docs/superpowers/specs/{2026-11-29-coil-link-damage-design.md,2026-12-01-prism-tower-design.md,2026-12-03-defense-towers-design.md} docs/superpowers/specs/ && mkdir -p docs/superpowers/specs/assets && cp -r "$EG/docs/superpowers/specs/assets/2026-12-01-prism-tower" docs/superpowers/specs/assets/ && cp "$EG"/docs/superpowers/plans/{2026-11-29-coil-link-damage.md,2026-12-01-prism-tower.md} docs/superpowers/plans/`
 
 在 5 篇迁入文档的第一行标题之下（空一行后）各插入一行，正文其余不动：
 
