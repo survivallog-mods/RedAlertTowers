@@ -26,6 +26,8 @@
     <EmbeddedResource Include="Resources\eg_tesla_coil.png" />
     <EmbeddedResource Include="Resources\eg_prism_tower.png" />
     <EmbeddedResource Include="Resources\eg_buff_coil_link.png" />
+    <EmbeddedResource Include="..\_tools\EGAssets\BundleOutput\endlessguard_tesla" LogicalName="SurvivalLog.RedAlertTowers.Resources.endlessguard_tesla" />
+    <EmbeddedResource Include="..\_tools\EGAssets\BundleOutput\endlessguard_prism" LogicalName="SurvivalLog.RedAlertTowers.Resources.endlessguard_prism" />
   </ItemGroup>
 
   <ItemGroup>

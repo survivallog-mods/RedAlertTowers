@@ -14,6 +14,7 @@ namespace SurvivalLog.RedAlertTowers;
 internal static class PrismTowerModel
 {
     private const float InstallScale = 0.50f;   // bundle 内 4.2m → 安装 2.1m
+    private const string BundleResource = "SurvivalLog.RedAlertTowers.Resources.endlessguard_prism";
 
     /// <summary>外形参数（prefab 局部坐标，随安装缩放）：罩体罩住中心圆柱与镜组（底座四脚 r0.96 在 ±1.0 内），头栏锚在镜组顶上方。</summary>
     private static readonly DeviceModel.Shape PrismShape =
@@ -108,6 +109,7 @@ internal static class PrismTowerModel
                 ClassInjector.RegisterTypeInIl2Cpp<PrismTowerFx>();
 
             var path = Path.Combine(Paths.PluginPath, "RedAlertTowers", "assets", "endlessguard_prism");
+            TeslaCoilModel.EnsureBundleFile(BundleResource, path, "Prism");
             if (!File.Exists(path))
             {
                 Trace("[Prism] bundle missing: " + path);
