@@ -15,7 +15,7 @@ namespace SurvivalLog.DefenseShared;
 ///   showInstanceId←Furniture.ShowInstanceId（BaseAgent 0x38 公开，dump.cs:374683——TowerSelDiag cmp
 ///   实证的 GetAgentModel 有效键）；
 ///   position/rotation←TransformComponent.Position/.Rotation（public，dump.cs:373618/373619；
-///   逻辑位姿权威值，DeviceXpRuntime.CellKeyOf 同源）；type←InstanceIdType.Furniture=1
+///   逻辑位姿权威值）；type←InstanceIdType.Furniture=1
 ///   （dump.cs:106129-106135：Default=0/Furniture=1/Item=2/Unit=3…）；
 ///   floorId←ConfigManager.GetFloorGroup(Furniture.MapConfigId)（dump.cs:54502/375671，公开）——
 ///   证据链：AgentModel.OnInit(…, int floorId=0, …)（dump.cs:352682）→AgentModel.FloorId（0xF8，
@@ -41,8 +41,8 @@ internal static class DeviceModelHeal
 
     private static string _healSlot;
 
-    /// <summary>无模型设备自愈（2s 稳态轮尾执行）：逐台受追踪设备（官方 36001-36004+我方 99005/991xx
-    /// ——race 同样可能搁浅派生行设备）三键试解 AgentModel，全 miss 且 Obj 无活体才调官方
+    /// <summary>无模型设备自愈（2s 稳态轮尾执行）：逐台候选设备（登记表或 ExtraDevices 钩子认领——race
+    /// 同样可能搁浅派生行设备）三键试解 AgentModel，全 miss 且 Obj 无活体才调官方
     /// CreateFurnitureShow 重建（参数映射逐位考证见类头）。稳态成本=每台 2~3 次字典查。全程 try/catch
     /// 单台隔离；零存档写入（show 层纯进程内存态）。</summary>
     internal static void HealModellessDevices()
@@ -99,8 +99,8 @@ internal static class DeviceModelHeal
         catch { return null; }
     }
 
-    /// <summary>在场受追踪设备枚举（DeviceXpRuntime.DevicesInPlay 同款口径：GetAllAgent → 滤 IsDead →
-    /// TryCast&lt;Furniture&gt; → IsTrackedDevice 含派生行；单代理病态跳过不拖垮整轮）。</summary>
+    /// <summary>在场候选设备枚举（GetAllAgent → 滤 IsDead → TryCast&lt;Furniture&gt; → ModDevices.IsCandidate
+    /// 含登记表与 ExtraDevices 钩子；单代理病态跳过不拖垮整轮）。</summary>
     private static System.Collections.Generic.IEnumerable<GameCore.HotUpdate.Battle.Logic.Furniture> TrackedDevicesInPlay()
     {
         if (!GameCore.HotUpdate.BaseSingleton<GameCore.HotUpdate.Battle.Logic.BattleLogicWorld>.IsInstanceCreated) yield break;
@@ -177,8 +177,7 @@ internal static class DeviceModelHeal
         return 1;
     }
 
-    /// <summary>受追踪家具的 TransformComponent（组件按 Type 索引直达，ArrowTowerModel.TransformOf
-    /// 已验证模式；不可达=null）。</summary>
+    /// <summary>受追踪家具的 TransformComponent（组件按 Type 索引直达；不可达=null）。</summary>
     private static GameCore.HotUpdate.Battle.Logic.TransformComponent TransformComponentOf(GameCore.HotUpdate.Battle.Logic.Furniture f)
     {
         try
