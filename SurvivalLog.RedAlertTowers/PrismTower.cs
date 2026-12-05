@@ -14,7 +14,7 @@ internal static class PrismTower
     internal const int BaseAttack = 40;
     internal const string ResName = "P_PrismTower";
     internal static readonly ModDevices.Def Def = new ModDevices.Def(Id, "eg_prism_tower.png", biteByAll: true);
-    internal static readonly int[] Materials = { 20004, 20004, 20004, 20005, 20002, 20002, 20002, 20002 };   // 铁皮×3+木片+碎玻璃×4
+    internal static readonly int[] Materials = { 9009, 20374, 20374, 20374, 20312, 20312, 20312, 20312, 20312, 20312, 20371, 20371, 20371, 20371, 20371, 20371, 20378, 20378 };   // 核心芯片×1+亚克力板×3+钢化玻璃×6+集成电路×6+碳纤维板×2
 
     private const int DefenseLvKey = 4;
     private const string Lv4AppendText = "\\n新增：解锁 光棱塔";
@@ -197,9 +197,9 @@ internal static class PrismTower
         i.Category = 14; i.SubCategory = 0;
         i.CanCook = false;
         i.FoodTag1 = 0; i.FoodTag2 = 0; i.FoodTag3 = 0;
-        i.Size = L(1, 1);
+        i.Size = L(3, 3);
         i.price = 0;
-        i.weight = 3000;
+        i.weight = 20000;
         i.Life = -1;
         i.IT_Rot_Threshold = 0f;
         i.It_Rot_Product_Id = L();

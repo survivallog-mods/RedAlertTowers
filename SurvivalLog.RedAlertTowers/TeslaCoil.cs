@@ -193,9 +193,9 @@ internal static class TeslaCoil
         i.Category = 14; i.SubCategory = 0;
         i.CanCook = false;
         i.FoodTag1 = 0; i.FoodTag2 = 0; i.FoodTag3 = 0;
-        i.Size = L(1, 1);
+        i.Size = L(3, 3);
         i.price = 0;
-        i.weight = 3000;
+        i.weight = 20000;
         i.Life = -1;
         i.IT_Rot_Threshold = 0f;
         i.It_Rot_Product_Id = L();
