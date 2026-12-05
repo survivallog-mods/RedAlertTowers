@@ -1,9 +1,8 @@
 ﻿# ============ Per-mod release pipeline (self-contained) ============
-# Usage: .\release.ps1 [-Yes] [-PackageOnly] [-Prerelease]
+# Usage: .\release.ps1 [-Yes] [-PackageOnly]
 #   -PackageOnly  build+package+update.json only (suite publish uses this); no gate/tag/release
-#   -Prerelease   GitHub release 标为预览版（state=pre-release）
 # Version authority: csproj <Version> (author-edited); Plugin.cs const must match.
-param([switch]$Yes, [switch]$PackageOnly, [switch]$Prerelease)
+param([switch]$Yes, [switch]$PackageOnly)
 $ErrorActionPreference = 'Stop'
 $repoDir = $PSScriptRoot
 $root    = Split-Path $PSScriptRoot -Parent
@@ -95,7 +94,7 @@ $vrows.Insert(0, [ordered]@{ version = $ver; date = (Get-Date -Format 'yyyy-MM-d
 # $notes 已在 ---- 5 ---- 上移抽取（v2.2.0：说明进 update.json/台账）
 $notesFile = Join-Path $env:TEMP ('relnotes_' + $modName + '_v' + $ver + '.md')
 [IO.File]::WriteAllText($notesFile, $notes, (New-Object Text.UTF8Encoding($false)))
-& $ghExe release create ('v' + $ver) --repo ($org + '/' + $modName) --title ('v' + $ver) --notes-file $notesFile $(if ($Prerelease) { '--prerelease' }) $zip $updatePath
+& $ghExe release create ('v' + $ver) --repo ($org + '/' + $modName) --title ('v' + $ver) --notes-file $notesFile $zip $updatePath
 if ($LASTEXITCODE -ne 0) { throw ('gh release create failed: ' + $modName) }
 
 # ---- 7. COS 主源双发（v2.1.0：zip + update.json → 桶内 mods/<mod>/，国内直连下载）----
