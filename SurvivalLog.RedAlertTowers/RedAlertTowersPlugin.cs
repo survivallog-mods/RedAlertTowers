@@ -17,7 +17,7 @@ public sealed class RedAlertTowersPlugin : BasePlugin
 {
     public const string Guid = "com.local.survivallog.redalerttowers";
     public const string Name = "RedAlertTowers";
-    public const string Version = "0.1.0";   // 与 csproj 一致
+    public const string Version = "1.2.0";   // 与 csproj 一致
 
     internal static new ManualLogSource Log;   // new：显式遮蔽 BasePlugin.Log 实例属性
     internal static ConfigEntry<bool> Enabled;
