@@ -19,7 +19,7 @@ internal static class NuclearStorage
     [HarmonyPatch]
     private static class CapacityPostfix
     {
-        /// <summary>上一次数到的核电站座数：变了才打 trace。</summary>
+        /// <summary>上一次数到的核电站座数（含 0）：变了才打 trace——全拆归零后，再装回同座数会再打一次。</summary>
         private static int _last;
 
         private static MethodBase TargetMethod() =>
@@ -31,7 +31,7 @@ internal static class NuclearStorage
             {
                 var n = 0;
                 for (var i = 0; i < __0.Count; i++) if (__0[i].AgentConfigId == NuclearFuelMath.Id) n++;
-                if (n == 0) return;
+                if (n == 0) { _last = 0; return; }
                 GameCore.HotUpdate.Config_FurnitureElectrical row = null;
                 BagTable.Cm()?._Config_FurnitureElectrical_Dict.TryGetValue(NuclearFuelMath.Id, out row);
                 if (row == null) return;
@@ -40,7 +40,7 @@ internal static class NuclearStorage
                 _last = n;
                 RedAlertTowersPlugin.Trace($"[Nuclear] capacity +{n * row.Capacity} x{n} (total={__result})");
             }
-            catch (Exception e) { RedAlertTowersPlugin.Trace("[Nuclear] capacity: " + e.Message); }
+            catch (Exception e) { RedAlertTowersPlugin.Trace("[Nuclear] capacity: " + e.GetType().Name + ": " + e.Message); }
         }
     }
 }

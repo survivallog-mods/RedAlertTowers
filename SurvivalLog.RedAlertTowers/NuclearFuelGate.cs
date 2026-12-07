@@ -20,13 +20,23 @@ internal static class NuclearFuelGate
     internal static bool Prefix(Furniture f, long itemId)
     {
         if (f.AgentConfigId != NuclearFuelMath.Id) return true;
+        var cfgId = "?";   // 物品配置 ID：取到物品数据后记下，只给 trace 用
         try
         {
             var comp = ComponentOf(f);
-            if (comp == null) return false;
+            if (comp == null)
+            {
+                RedAlertTowersPlugin.Trace($"[Nuclear] reject id={f.InstanceId} item={cfgId} reason=no_component");
+                return false;
+            }
             var im = GameCore.HotUpdate.BaseSingleton<BattleLogicWorld>.Instance?._ItemManager;
             var data = im?.GetItemData(itemId);
-            if (im == null || data == null) return false;
+            if (im == null || data == null)
+            {
+                RedAlertTowersPlugin.Trace($"[Nuclear] reject id={f.InstanceId} item={cfgId} reason=no_item");
+                return false;
+            }
+            cfgId = data.ItemConfigId.ToString();
             var rad = NuclearFuelMath.RadiationOf(data.ItemConfigId);
             if (rad <= 0)
             {
@@ -39,14 +49,22 @@ internal static class NuclearFuelGate
                 f.NotifyFuelGeneratorFuelUpdated();
                 return false;
             }
+            // 槽数只是成功行的附属信息：AddFuel 成功后先取好；取不到也不能打断后面的扣料
+            string slots;
+            try { slots = comp.GetFuelSlots().Count + "/" + comp.MaxFuelSlots; }
+            catch (Exception e)
+            {
+                slots = "?";
+                RedAlertTowersPlugin.Trace($"[Nuclear] add slots: {e.GetType().Name}: {e.Message} id={f.InstanceId}");
+            }
             im.CostItem(data.OwnerId, itemId, 1, false);
             f.NotifyFuelGeneratorFuelUpdated();
-            RedAlertTowersPlugin.Trace($"[Nuclear] add id={f.InstanceId} meat={data.ItemConfigId} rad={rad} slots={comp.GetFuelSlots().Count}/{comp.MaxFuelSlots}");
+            RedAlertTowersPlugin.Trace($"[Nuclear] add id={f.InstanceId} meat={data.ItemConfigId} rad={rad} slots={slots}");
             return false;
         }
         catch (Exception e)
         {
-            RedAlertTowersPlugin.Trace("[Nuclear] fuel-add: " + e.Message);
+            RedAlertTowersPlugin.Trace($"[Nuclear] fuel-add: {e.GetType().Name}: {e.Message} id={f.InstanceId} item={cfgId}");
             return false;
         }
     }

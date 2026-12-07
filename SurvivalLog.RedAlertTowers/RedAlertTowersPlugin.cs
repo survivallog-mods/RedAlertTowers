@@ -11,7 +11,7 @@ using Object = UnityEngine.Object;
 
 namespace SurvivalLog.RedAlertTowers;
 
-/// <summary>红警防线：磁暴线圈 / 光棱塔。机制与实证见 DESIGN.md。</summary>
+/// <summary>红警防线：磁暴线圈 / 光棱塔 / 核电站。机制与实证见 DESIGN.md。</summary>
 [BepInPlugin(Guid, Name, Version)]
 public sealed class RedAlertTowersPlugin : BasePlugin
 {
@@ -34,12 +34,15 @@ public sealed class RedAlertTowersPlugin : BasePlugin
         // 逐类挂载+异常隔离（2026-10-25 事故教训：PatchAll 整包挂载时单个补丁 IL 编译错会炸掉整个
         // Load()——Ticker/loaded 行全没执行，"补丁在跑轮询全无"的残废态。逐类隔离后坏一个不连坐）。
         var harmony = new HarmonyLib.Harmony(Guid);
+        var mounted = 0;
+        var failed = 0;
         foreach (var t in typeof(RedAlertTowersPlugin).Assembly.GetTypes())
         {
             if (!t.IsClass || !t.IsDefined(typeof(HarmonyLib.HarmonyPatch), false)) continue;
-            try { harmony.CreateClassProcessor(t).Patch(); }
-            catch (Exception e) { Trace("patch 挂载失败 " + t.Name + ": " + e.Message); }
+            try { harmony.CreateClassProcessor(t).Patch(); mounted++; }
+            catch (Exception e) { failed++; Trace("patch 挂载失败 " + t.Name + ": " + e.Message); }
         }
+        Trace("[RA] patches mounted=" + mounted + " failed=" + failed);   // 正向自证：成功挂载的补丁类数
 
         // 双 ticker：各挂一个独立 GameObject（快注入 ticker 退役用 SetActive(false)，不连坐主 ticker）
         if (!ClassInjector.IsTypeRegisteredInIl2Cpp<RaTicker>())
@@ -58,7 +61,7 @@ public sealed class RedAlertTowersPlugin : BasePlugin
         SurvivalLog.ModShared.WelcomeTip.Install(Log);
 
         Trace("loaded：cfg=" + Enabled.Value);
-        Log.LogInfo("[RedAlertTowers] 红警防线 loaded（磁暴线圈/光棱塔）");
+        Log.LogInfo("[RedAlertTowers] 红警防线 loaded（磁暴线圈/光棱塔/核电站）");
     }
 
     /// <summary>自证文件（硬规则9：不依赖 LogOutput.log）。每行带时间戳。</summary>

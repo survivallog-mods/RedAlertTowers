@@ -29,7 +29,7 @@ internal static class NuclearPageSkin
     {
         var cfgId = GameCore.HotUpdate.BaseSingleton<BattleLogicWorld>.Instance?._ItemManager?.GetItemData(itemId)?.ItemConfigId ?? 0;
         var verdict = NuclearFuelMath.Admit(cfgId, state.FuelItems.Count, state.FuelSlotCount.Value);
-        if (verdict == NuclearFuelMath.Admission.NotMeat) GameCore.HotUpdate.ReduxUI.Ac_PopText_AddPopText.SendAction("仅接受腐肉");
+        if (verdict == NuclearFuelMath.Admission.NotMeat) GameCore.HotUpdate.ReduxUI.Ac_PopText_AddPopText.SendAction(NuclearPageTexts.WarningFuelOnly);
         else if (verdict == NuclearFuelMath.Admission.Full) GameCore.HotUpdate.ReduxUI.Ac_PopText_AddPopText.SendAction("燃料槽已满");
         return verdict == NuclearFuelMath.Admission.Ok;
     }
@@ -65,7 +65,7 @@ internal static class NuclearPageSkin
                 if (IsReactorPage)
                     RedAlertTowersPlugin.Trace($"[Nuclear] page skin target={TargetId} elec={NuclearFuelMath.Id}");
             }
-            catch (Exception e) { RedAlertTowersPlugin.Trace("[Nuclear] page open: " + e.Message); }
+            catch (Exception e) { RedAlertTowersPlugin.Trace("[Nuclear] page open: " + e.GetType().Name + ": " + e.Message); }
         }
     }
 
@@ -82,7 +82,7 @@ internal static class NuclearPageSkin
         {
             if (__1.ElectricalFurnitureId != NuclearFuelMath.Id) return true;
             try { __result = ComputeAdmission(__0, __1); return false; }
-            catch (Exception e) { RedAlertTowersPlugin.Trace("[Nuclear] page admission: " + e.Message); return true; }
+            catch (Exception e) { RedAlertTowersPlugin.Trace($"[Nuclear] page admission: {e.GetType().Name}: {e.Message} id={TargetId}"); return true; }
         }
     }
 
@@ -96,7 +96,7 @@ internal static class NuclearPageSkin
         private static void Postfix(ObservableCollections.ObservableList<GameCore.HotUpdate.ReduxUI.Data_Web_FuelGenerator_Item> __1)
         {
             try { MarkBag(__1); }
-            catch (Exception e) { RedAlertTowersPlugin.Trace("[Nuclear] page bag: " + e.Message); }
+            catch (Exception e) { RedAlertTowersPlugin.Trace($"[Nuclear] page bag: {e.GetType().Name}: {e.Message} id={TargetId}"); }
         }
     }
 
@@ -127,7 +127,7 @@ internal static class NuclearPageSkin
                         break;
                 }
             }
-            catch (Exception e) { RedAlertTowersPlugin.Trace("[Nuclear] page texts: " + e.Message); }
+            catch (Exception e) { RedAlertTowersPlugin.Trace($"[Nuclear] page texts: {e.GetType().Name}: {e.Message} id={TargetId}"); }
         }
 
         /// <summary>Apply 的 set 回调：字段名 → msg 的同名属性，未知名字不写。</summary>

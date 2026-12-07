@@ -6,8 +6,8 @@ using Xunit;
 namespace SurvivalLog.RedAlertTowers.Tests;
 
 /// <summary>
-/// NuclearFuelMath / NuclearPageTexts 纯数值内核契约测试（Task 1）。
-/// 断言值 = 设计 spec 定稿数值（docs/superpowers/specs/2026-12-07-nuclear-reactor-design.md §4.2/§4.3/§4.4/§4.5.1，task-1-brief Step 1）。
+/// NuclearFuelMath / NuclearPageTexts 纯数值内核契约测试。
+/// 断言值 = 设计 spec 定稿数值（docs/superpowers/specs/2026-12-07-nuclear-reactor-design.md §4.1/§4.2/§4.3/§4.4/§4.5.1）。
 /// 测试工程按单文件链接 NuclearFuelMath.cs 与 NuclearPageTexts.cs（同程序集 internal 直读），不引用主工程。
 /// </summary>
 public class NuclearFuelMathTests
@@ -54,9 +54,20 @@ public class NuclearFuelMathTests
 
     [Fact] public void Apply_WritesTenNonEmptyFields()
     {
+        // 身份常量（spec §4.1）：家具 / 包裹 / 配方 / 电气行同号，模型供货按资源名分流
+        Assert.Equal(99008, NuclearFuelMath.Id);
+        Assert.Equal("P_NuclearReactor", NuclearFuelMath.ResName);
+
         var written = new List<KeyValuePair<string, string>>();
         NuclearPageTexts.Apply((k, v) => written.Add(new KeyValuePair<string, string>(k, v)));
         Assert.Equal(10, written.Count);
+        // 键 = WebUI_FuelGenerator_LocalizationMsg 的属性名，逐个、按序钉死：SetText 对未知字段名静默不写，
+        // 错一个页面就残留一处官方文案（测试若只数条数照样全绿）
+        Assert.Equal(new[]
+        {
+            "pageTitle", "totalBurnLabel", "heatValueLabel", "fuelSectionTitle", "fuelSlotEmpty",
+            "dragHint", "warningFuelOnly", "startBtnText", "stopBtnText", "autoStartHint"
+        }, written.Select(w => w.Key));
         Assert.Equal(NuclearPageTexts.PageTitle, written.Single(w => w.Key == "pageTitle").Value);
         Assert.All(written, w => Assert.False(string.IsNullOrWhiteSpace(w.Value)));
     }

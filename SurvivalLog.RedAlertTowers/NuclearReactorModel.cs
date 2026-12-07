@@ -29,23 +29,28 @@ internal static class NuclearReactorModel
 
     internal static void Arm() => _armed = true;
 
-    /// <summary>Harmony postfix 进入点。返回 null=未接管（调用方还原官方结果）。</summary>
+    /// <summary>Harmony postfix 进入点。返回 null=未接管（调用方还原官方结果）。
+    /// 实例化之后的包围盒、根契约各自包 try：它们失败只落 trace，模型照常返回；其余步骤失败则销毁已建出的实例再返回 null
+    ///（不然它会留在场景里，官方又另出兜底盒）。</summary>
     internal static GameObject Supply(string path, GameObject root, bool worldStays,
         Vector3? localPos, Vector3? localEuler, Vector3? localScale)
     {
         if (!_armed) return null;
         if (RedAlertTowersPlugin.Enabled != null && !RedAlertTowersPlugin.Enabled.Value) return null;
+        GameObject inst = null;
         try
         {
             EnsureLoaded();
             if (Template == null) return null;
 
             var obj = Object.Instantiate(Template);
-            var inst = obj == null ? null : obj.TryCast<GameObject>();
+            inst = obj == null ? null : obj.TryCast<GameObject>();
             if (inst == null) return null;
             inst.name = "NuclearReactor";
 
-            var box = RootBounds(inst);
+            Bounds? box = null;
+            try { box = RootBounds(inst); }
+            catch (Exception e) { Trace("[Nuclear] bounds: " + e.GetType().Name + ": " + e.Message + " path=" + path); }
 
             var yaw = new Vector3(0f, YawOffset, 0f);
             if (root != null)
@@ -64,7 +69,8 @@ internal static class NuclearReactorModel
                 inst.transform.localScale = Vector3.one * InstallScale;
             }
 
-            FinalizeRoot(inst, box);
+            try { FinalizeRoot(inst, box); }
+            catch (Exception e) { Trace("[Nuclear] root: " + e.GetType().Name + ": " + e.Message + " path=" + path); }
             _spawned++;
             if (_spawned <= 3)
                 Trace("[Nuclear] model supplied #" + _spawned + " pos=" + inst.transform.position
@@ -74,7 +80,8 @@ internal static class NuclearReactorModel
         }
         catch (Exception e)
         {
-            Trace("[Nuclear] supply: " + e.Message);
+            Trace("[Nuclear] supply: " + e.GetType().Name + ": " + e.Message + " path=" + path);
+            if (inst != null) Object.Destroy(inst);
             return null;
         }
     }
@@ -90,7 +97,7 @@ internal static class NuclearReactorModel
                 LoadAssets();
                 Trace("[Nuclear] assets reclaimed by scene unload, reloaded from bundle: prefab=" + (Template != null));
             }
-            catch (Exception e) { Trace("[Nuclear] reload: " + e.Message); }
+            catch (Exception e) { Trace("[Nuclear] reload: " + e.GetType().Name + ": " + e.Message); }
             return;
         }
         _loaded = true;
@@ -122,7 +129,7 @@ internal static class NuclearReactorModel
             if (!_loadTraced)
             {
                 _loadTraced = true;
-                Trace("[Nuclear] load: " + e.Message);
+                Trace("[Nuclear] load: " + e.GetType().Name + ": " + e.Message);
             }
         }
     }
@@ -166,8 +173,9 @@ internal static class NuclearReactorModel
         return b;
     }
 
-    /// <summary>默认根契约：根下没有任何 Collider 时在根上加 BoxCollider，中心与尺寸取全部 Renderer 包围盒在根局部系的值。
-    /// 碰撞盒第一次落定（新加或已有）后打一条 collider trace，之后不再打。</summary>
+    /// <summary>默认根契约：根下没有任何 Collider 时在根上加 BoxCollider，中心与尺寸取全部 Renderer 包围盒在根局部系的值
+    ///（没有包围盒就只加、不设中心与尺寸）。碰撞盒第一次落定（新加或已有）后打一条 collider trace，之后不再打：
+    /// 是 BoxCollider 打中心与尺寸，否则只打类型名。</summary>
     internal static void FinalizeRoot(GameObject inst, Bounds? box)
     {
         var col = inst.GetComponentInChildren<Collider>(true);
@@ -186,10 +194,11 @@ internal static class NuclearReactorModel
         try
         {
             var boxCol = col.TryCast<BoxCollider>();
-            Trace("[Nuclear] collider center=" + (boxCol != null ? boxCol.center : col.bounds.center)
-                  + " size=" + (boxCol != null ? boxCol.size : col.bounds.size));
+            Trace(boxCol != null
+                ? "[Nuclear] collider center=" + boxCol.center + " size=" + boxCol.size
+                : "[Nuclear] collider type=" + col.GetIl2CppType().Name);
         }
-        catch (Exception e) { Trace("[Nuclear] collider trace: " + e.Message); }
+        catch (Exception e) { Trace("[Nuclear] collider trace: " + e.GetType().Name + ": " + e.Message); }
     }
 
     private static void AttachFx(GameObject inst)
@@ -200,11 +209,13 @@ internal static class NuclearReactorModel
             var fx = inst.AddComponent<NuclearReactorFx>();
             fx.Init(_bundle, inst);
         }
-        catch (Exception e) { Trace("[Nuclear] fx: " + e.Message); }
+        catch (Exception e) { Trace("[Nuclear] fx: " + e.GetType().Name + ": " + e.Message); }
     }
 
     /// <summary>官方家电组件树取证（只读）：path 含 P_FuelPowered / P_ElectricalTransformer 且 obj 非空时打一条组件树 trace，
-    /// 每个路径每会话只打第一条；任何异常只落 trace、不外抛。</summary>
+    /// 每个路径每会话只打第一条；任何异常只落 trace、不外抛。
+    /// 包围盒那一段单独包：失败打 bounds=?，根下没有 Renderer 打 bounds=none，其余字段照常打出——这条行是校正根契约的唯一输入，
+    /// 本会话没有第二次。</summary>
     internal static void TraceApplianceOnce(string path, GameObject obj)
     {
         try
@@ -217,11 +228,20 @@ internal static class NuclearReactorModel
 
             var b = default(Bounds);
             var has = false;
-            var rs = obj.GetComponentsInChildren<Renderer>(true);
-            for (var i = 0; i < rs.Length; i++)
+            var boundsFailed = false;
+            try
             {
-                if (has) b.Encapsulate(rs[i].bounds);
-                else { b = rs[i].bounds; has = true; }
+                var rs = obj.GetComponentsInChildren<Renderer>(true);
+                for (var i = 0; i < rs.Length; i++)
+                {
+                    if (has) b.Encapsulate(rs[i].bounds);
+                    else { b = rs[i].bounds; has = true; }
+                }
+            }
+            catch (Exception e)
+            {
+                boundsFailed = true;
+                Trace("[Nuclear] appliance bounds: " + e.GetType().Name + ": " + e.Message + " path=" + path);
             }
 
             var t = obj.transform;
@@ -233,10 +253,11 @@ internal static class NuclearReactorModel
                 sb.Append(child.name).Append(':').Append(CompsOf(child.gameObject));
             }
             Trace("[Nuclear] appliance " + path + ": root=" + CompsOf(obj) + "; layer=" + obj.layer
-                  + "; scale=" + t.localScale + "; bounds=center=" + b.center + " size=" + b.size
+                  + "; scale=" + t.localScale + "; bounds="
+                  + (boundsFailed ? "?" : has ? "center=" + b.center + " size=" + b.size : "none")
                   + "; children=" + sb);
         }
-        catch (Exception e) { Trace("[Nuclear] appliance trace: " + e.Message); }
+        catch (Exception e) { Trace("[Nuclear] appliance trace: " + e.GetType().Name + ": " + e.Message + " path=" + path); }
     }
 
     /// <summary>节点上的组件类型名清单（il2cpp 类型名，逗号分隔，缺失组件记 null）。</summary>

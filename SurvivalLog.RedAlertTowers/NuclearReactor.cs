@@ -27,6 +27,9 @@ internal static class NuclearReactor
     /// <summary>专属图标的 WebUI 相对路径；null=本会话退回木板占位（ModDevices.EnsureIcon 定版）。</summary>
     private static string _iconWeb;
 
+    /// <summary>哨兵异常的 trace 每会话只打一次。</summary>
+    private static bool _sentinelTraced;
+
     private static string IconNow => _iconWeb ?? IconTex;
     private static string IconWebNow => _iconWeb ?? IconWebMat;
 
@@ -70,7 +73,16 @@ internal static class NuclearReactor
                    && cm._Config_Item_Dict.ContainsKey(Id) && cm._Config_ProductionList_Dict.ContainsKey(Id)
                    && lv4 != null && Contains(lv4.unlock_recipes, Id);
         }
-        catch { return false; }
+        catch (Exception e)
+        {
+            if (!_sentinelTraced)
+            {
+                _sentinelTraced = true;
+                RedAlertTowersPlugin.Trace("[Nuclear] sentinel: " + e.GetType().Name + ": " + e.Message
+                                           + "（表哨兵读取异常＝五表不算就位、核电站不武装；本会话只打这一条）");
+            }
+            return false;
+        }
     }
 
     private static void Inject(GameCore.HotUpdate.ConfigManager cm)
@@ -81,10 +93,11 @@ internal static class NuclearReactor
             InjectFurniture(cm._Config_Furniture_Dict);
             InjectItem(cm._Config_Item_Dict);
             InjectRecipe(cm._Config_ProductionList_Dict);
-            UnlockDefenseLv4(cm._Config_DefenseLv_Dict);
-            RedAlertTowersPlugin.Trace($"[Nuclear] tables injected {Id} elec={Id} gen={NuclearFuelMath.BasePowerPerTick} rate={NuclearFuelMath.FuelRatePerTick} cap={NuclearFuelMath.Capacity} slots={NuclearFuelMath.FuelSlots} + defenseLv4 unlocked");
+            var lv4 = UnlockDefenseLv4(cm._Config_DefenseLv_Dict);
+            RedAlertTowersPlugin.Trace($"[Nuclear] tables injected {Id} elec={Id} gen={NuclearFuelMath.BasePowerPerTick} rate={NuclearFuelMath.FuelRatePerTick} cap={NuclearFuelMath.Capacity} slots={NuclearFuelMath.FuelSlots}"
+                                       + (lv4 ? " + defenseLv4 unlocked" : " defenseLv4 row missing"));
         }
-        catch (Exception e) { RedAlertTowersPlugin.Trace("[Nuclear] Inject: " + e.Message); }
+        catch (Exception e) { RedAlertTowersPlugin.Trace("[Nuclear] Inject: " + e.GetType().Name + ": " + e.Message); }
     }
 
     /// <summary>电气行：官方「发电机」类型；五个数值取自 NuclearFuelMath（单一数据源）。</summary>
@@ -279,7 +292,8 @@ internal static class NuclearReactor
         return false;
     }
 
-    /// <summary>读档竞态兜底：核电站初始化前缀——表未就位就同步补表，官方初始化照常建燃料组件、取模型；非核电站只多一次整数比较；补表出异常只落 trace，任何情况下都放行官方初始化。</summary>
+    /// <summary>读档竞态兜底：核电站初始化前缀——表未就位就同步补表，官方初始化照常建燃料组件、取模型；非核电站只多一次整数比较；补表出异常只落 trace，任何情况下都放行官方初始化。
+    /// 门=Enabled 总开关（关着 → 不补表，照常放行官方初始化）。</summary>
     [HarmonyPatch]
     private static class InitPrefix
     {
@@ -296,7 +310,7 @@ internal static class NuclearReactor
                 if (!IsGreen()) RedAlertTowersPlugin.Trace("[Nuclear] pre-init inject id=" + __instance.InstanceId);
                 TryInjectFast();
             }
-            catch (Exception e) { RedAlertTowersPlugin.Trace("[Nuclear] pre-init: " + e.Message); }
+            catch (Exception e) { RedAlertTowersPlugin.Trace($"[Nuclear] pre-init: {e.GetType().Name}: {e.Message} id={__instance.InstanceId}"); }
             return true;
         }
     }

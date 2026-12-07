@@ -1,7 +1,7 @@
 namespace SurvivalLog.RedAlertTowers;
 
 /// <summary>
-/// 核电站燃料与电气数值——纯数值内核（Task 1，spec §4.1/§4.2/§4.3/§4.4：
+/// 核电站燃料与电气数值——纯数值内核（spec §4.1/§4.2/§4.3/§4.4：
 /// docs/superpowers/specs/2026-12-07-nuclear-reactor-design.md）。身份、电气定值、三种腐肉的辐射值表与加料准入，
 /// 模型供货、五表注入、加料入口、页面放行、储电补丁全部消费本类，不自带逻辑。
 /// 纯托管 BCL 代码：零 BepInEx/Il2Cpp/UnityEngine 引用——Tests 工程按单文件链接（与 PrismForwardMath 同模式）。

@@ -70,7 +70,7 @@ internal sealed class NuclearReactorFx : MonoBehaviour
             _ready = true;
             Trace("[NuclearFx] init ok pos=" + _model.position + " scale=" + _model.lossyScale.y);
         }
-        catch (Exception e) { Trace("[NuclearFx] init: " + e.Message); }
+        catch (Exception e) { Trace("[NuclearFx] init: " + e.GetType().Name + ": " + e.Message); }
     }
 
     public void Update()
@@ -93,7 +93,7 @@ internal sealed class NuclearReactorFx : MonoBehaviour
         }
         catch (Exception e)
         {
-            if (_errCount++ < 5) Trace("[NuclearFx] update: " + e.Message);
+            if (_errCount++ < 5) Trace("[NuclearFx] update: " + e.GetType().Name + ": " + e.Message);
         }
     }
 
@@ -165,7 +165,7 @@ internal sealed class NuclearReactorFx : MonoBehaviour
         }
         catch (Exception e)
         {
-            Trace("[NuclearFx] mat " + name + ": " + e.Message);
+            Trace("[NuclearFx] mat " + name + ": " + e.GetType().Name + ": " + e.Message);
             return null;
         }
     }
@@ -174,9 +174,9 @@ internal sealed class NuclearReactorFx : MonoBehaviour
     {
         _ready = false;
         try { if (_mesh != null) Destroy(_mesh); }
-        catch (Exception e) { Trace("[NuclearFx] dispose: " + e.Message); }
+        catch (Exception e) { Trace("[NuclearFx] dispose: " + e.GetType().Name + ": " + e.Message); }
         try { if (_mat != null) Destroy(_mat); }
-        catch (Exception e) { Trace("[NuclearFx] dispose: " + e.Message); }
+        catch (Exception e) { Trace("[NuclearFx] dispose: " + e.GetType().Name + ": " + e.Message); }
         _mesh = null;
         _mat = null;
     }
