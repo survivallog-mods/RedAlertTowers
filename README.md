@@ -35,7 +35,7 @@
 
 | 节.键 | 默认 | 说明（人话） |
 |---|---|---|
-| General.Enabled | true | 总开关：false=停用本 mod 全部功能（重启后完全生效）。注意：存档里已摆的线圈 / 光棱塔 / 核电站在总开关关闭后同样没有配置行（等同于卸载本 mod），关闭前请先拆掉。 |
+| General.Enabled | true | 总开关：false=停用本 mod 全部功能（重启后完全生效）。注意：存档里已摆的线圈 / 光棱塔 / 核电站在总开关关闭后同样没有配置行（等同于卸载本 mod），关闭前请先拆掉。核电站尤其注意：总开关关着读档时，这件家具会被游戏跳过并打一条官方错误日志，此时继续存档会永久丢失（连同料槽里的腐肉），关闭前请先拆掉。 |
 
 ## 六、English
 
@@ -46,7 +46,7 @@
 - **Tesla Coil Link Damage**: the more Tesla Coils are placed, the harder each one hits — 2 coils 120%, 3 150%, 4 200%, 5 300% (capped at 5, distance irrelevant). Removing one drops the tier; a lone coil deals base damage. Hovering a coil shows a link buff icon (⚡ Lv.N, N = linked coils) between its name and the durability bar. Takes effect within 2 seconds of placing or removing; never touches the game save.
 - **Prism Tower** (ID 99007, Defense Lv4; recipe: iron sheet ×3 + wood chip ×1 + broken glass ×4): single-target straight beam (6-tile base range, 1.8s interval, 5 standby power, 40 power per shot). Up to 8 other Prism Towers within 5 tiles can relay-support the firing tower (chainable): each supporter adds +150% base damage, +0.75 range (up to 12 tiles), and -5% attack interval (down to 1.08s), spending 20 power and resetting its own cooldown. With ≥2 supporters, other zombies within 2 tiles of the impact point take 30% + 5%×N of the combined damage (up to 70% = 364) with ground shockwave, scatter beams, and hit SFX. Towers without targets in range never act as primary. Beam thickness scales with support count and relay beams render segment by segment.
 - **Nuclear Reactor** (ID 99008, Defense Lv4; recipe: core chip ×2 + IC ×10 + wire ×12 + tempered glass ×8 + carbon fiber panel ×4): a household take on the Red Alert 2 Nuclear Reactor, placed on a "large" floor slot (the same kind as the extra-large fuel generator). Generates +1600 per 10 in-game minutes (as much as 10 extra-large fuel generators) and stores 20000 power (2.5 extra-large batteries), with 8 fuel slots. It burns rotten meat strips / chunks / slabs only — nothing else is accepted, and rotten meat still cannot go into official generators, heaters or stoves; at full output one piece lasts about 8 in-game hours / 25 in-game hours / 3 in-game days. Usage: click the reactor → "Generator Panel" → drag rotten meat into a fuel slot → start; optionally auto-start when stored power drops below N%. The official generator talents (efficiency, fuel saving, extra fuel slots) apply to it as well. No toggle, always on. The 3D model is a voxel replica of the original Red Alert 2 sprite.
-- **Shared rules**: unlocked at Defense Lv4, power required, attackable by all zombie types, excluded from XP leveling, repairable / movable / dismantlable / vine-compatible, and always on with no per-feature toggles.
+- **Shared rules for both towers**: unlocked at Defense Lv4, power required, attackable by all zombie types, excluded from XP leveling, repairable / movable / dismantlable / vine-compatible, and always on with no per-feature toggles.
 
 **Safety & Compatibility**
 Config rows are injected in memory only — no game files modified, no custom save format. **Dismantle placed Tesla Coils, Prism Towers and Nuclear Reactors before uninstalling.** Fully compatible and independent from EndlessGuard (device XP leveling and Arrow Tower stay in EndlessGuard). Existing Tesla Coils and packages from EndlessGuard v1.8.0 continue to work seamlessly.
@@ -55,7 +55,7 @@ Config rows are injected in memory only — no game files modified, no custom sa
 Survival Log (Steam AppID 4164790) + BepInEx 6 IL2CPP. Drop `SurvivalLog.RedAlertTowers.dll` into `BepInEx\plugins\` and restart the game (all 3D model bundles are embedded in the DLL and unpack to `BepInEx\plugins\RedAlertTowers\assets\` automatically). Uninstall: dismantle placed coils, prism towers and nuclear reactors in your save first, delete `SurvivalLog.RedAlertTowers.dll`, and optionally delete `BepInEx\plugins\RedAlertTowers\assets\`.
 
 **Configuration**
-Config file: `BepInEx\config\com.local.survivallog.redalerttowers.cfg`. Only contains `General.Enabled` (default `true`, master switch). Note: coils, prism towers and nuclear reactors already placed in a save lose their config rows when the master switch is off (same as uninstalling) — dismantle them before switching it off.
+Config file: `BepInEx\config\com.local.survivallog.redalerttowers.cfg`. Only contains `General.Enabled` (default `true`, master switch). Note: coils, prism towers and nuclear reactors already placed in a save lose their config rows when the master switch is off (same as uninstalling) — dismantle them before switching it off. The Nuclear Reactor deserves extra care: with the switch off, loading a save skips the furniture and the game logs an official error; saving again from there permanently loses the placed reactors together with the rotten meat in their fuel slots — dismantle them before switching it off.
 
 **Credits**
 By Night (Douyin 166660371). Free for personal use. Do NOT re-upload or redistribute anywhere without permission.

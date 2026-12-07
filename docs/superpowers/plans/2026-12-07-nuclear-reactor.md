@@ -487,7 +487,7 @@
   Run: `E:\Game\Mod\survivallog-mods\sdk\dotnet\dotnet.exe test SurvivalLog.RedAlertTowers.Tests/SurvivalLog.RedAlertTowers.Tests.csproj --nologo`
   Expected: `失败: 0，通过: 116`（95 + 21）。
 
-- [ ] **Step 5: 作者按 spec §11 的 15 条实机清单验证**，另加 spec §12 留给实测的两条：腐肉进槽后放几个游戏日会不会变成基础肥料；拆除核电站后槽里剩余的腐肉是否退回背包。实现方交付构建、单测结果与 trace 自证行清单（spec §11 末尾）。
+- [ ] **Step 5: 作者按 spec §11 的 19 条实机清单验证**，另加 spec §12 留给实测的两条：腐肉进槽后放几个游戏日会不会变成基础肥料；拆除核电站后槽里剩余的腐肉是否退回背包。实现方交付构建、单测结果与 trace 自证行清单（spec §11 末尾）。
 
 - [ ] **Step 6: Commit**
 
