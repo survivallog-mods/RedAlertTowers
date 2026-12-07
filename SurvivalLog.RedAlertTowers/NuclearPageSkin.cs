@@ -96,4 +96,73 @@ internal static class NuclearPageSkin
             catch (Exception e) { RedAlertTowersPlugin.Trace("[Nuclear] page bag: " + e.Message); }
         }
     }
+
+    /// <summary>GetMsg 前缀挂点：页面模型是全局单例，所有发电机共用一份文案，按「当前目标 + 标题现值」判定——核电站页面且标题不是
+    /// 核电站标题 → 覆盖 10 个字段并标待发送；非核电站页面且标题是核电站标题 → 调一次官方 InitLocalText() 复位（它自己会标发送）；
+    /// 其余不动：稳态只读标题一个字段、什么都不写，因为 InitLocalText() 结尾会标发送，不能每次 GetMsg 都调（框架若逐帧轮询就反复重发）。
+    /// 异常落 trace 不往外抛——抛了官方发电机页面收不到任何消息。</summary>
+    [HarmonyPatch]
+    private static class TextsPrefix
+    {
+        private static MethodBase TargetMethod() =>
+            AccessTools.Method(typeof(GameCore.HotUpdate.ReduxUI.WebUI_FuelGenerator), "GetMsg");
+
+        private static void Prefix(GameCore.HotUpdate.ReduxUI.WebUI_FuelGenerator __instance)
+        {
+            try
+            {
+                var msg = __instance._LocalizationMsg;
+                if (msg == null) return;
+                switch (NuclearPageTexts.ActionFor(IsReactorPage, msg.pageTitle))
+                {
+                    case NuclearPageTexts.Action.ApplyNuclear:
+                        NuclearPageTexts.Apply((k, v) => SetText(msg, k, v));
+                        msg.WaitForSend = true;
+                        break;
+                    case NuclearPageTexts.Action.RestoreOfficial:
+                        __instance.InitLocalText();
+                        break;
+                }
+            }
+            catch (Exception e) { RedAlertTowersPlugin.Trace("[Nuclear] page texts: " + e.Message); }
+        }
+
+        /// <summary>Apply 的 set 回调：字段名 → msg 的同名属性，未知名字不写。</summary>
+        private static void SetText(GameCore.HotUpdate.ReduxUI.WebUI_FuelGenerator_LocalizationMsg msg, string k, string v)
+        {
+            switch (k)
+            {
+                case "pageTitle":
+                    msg.pageTitle = v;
+                    break;
+                case "totalBurnLabel":
+                    msg.totalBurnLabel = v;
+                    break;
+                case "heatValueLabel":
+                    msg.heatValueLabel = v;
+                    break;
+                case "fuelSectionTitle":
+                    msg.fuelSectionTitle = v;
+                    break;
+                case "fuelSlotEmpty":
+                    msg.fuelSlotEmpty = v;
+                    break;
+                case "dragHint":
+                    msg.dragHint = v;
+                    break;
+                case "warningFuelOnly":
+                    msg.warningFuelOnly = v;
+                    break;
+                case "startBtnText":
+                    msg.startBtnText = v;
+                    break;
+                case "stopBtnText":
+                    msg.stopBtnText = v;
+                    break;
+                case "autoStartHint":
+                    msg.autoStartHint = v;
+                    break;
+            }
+        }
+    }
 }
