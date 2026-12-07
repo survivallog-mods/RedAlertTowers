@@ -279,7 +279,7 @@ internal static class NuclearReactor
         return false;
     }
 
-    /// <summary>读档竞态兜底：核电站初始化前缀——表未就位就同步补表，官方初始化照常建燃料组件、取模型；非核电站只多一次整数比较。</summary>
+    /// <summary>读档竞态兜底：核电站初始化前缀——表未就位就同步补表，官方初始化照常建燃料组件、取模型；非核电站只多一次整数比较；补表出异常只落 trace，任何情况下都放行官方初始化。</summary>
     [HarmonyPatch]
     private static class InitPrefix
     {
@@ -290,8 +290,12 @@ internal static class NuclearReactor
         private static bool Prefix(GameCore.HotUpdate.Battle.Logic.Furniture __instance, int __0)
         {
             if (__0 != Id) return true;
-            if (!IsGreen()) RedAlertTowersPlugin.Trace("[Nuclear] pre-init inject id=" + __instance.InstanceId);
-            TryInjectFast();
+            try
+            {
+                if (!IsGreen()) RedAlertTowersPlugin.Trace("[Nuclear] pre-init inject id=" + __instance.InstanceId);
+                TryInjectFast();
+            }
+            catch (Exception e) { RedAlertTowersPlugin.Trace("[Nuclear] pre-init: " + e.Message); }
             return true;
         }
     }
