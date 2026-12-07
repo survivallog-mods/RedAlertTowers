@@ -116,6 +116,7 @@ internal sealed class RaTicker : MonoBehaviour
         try { CoilLink.OnStep(); } catch (Exception e) { RedAlertTowersPlugin.Trace("ticker CoilLink: " + e.Message); }   // 必须在 TeslaCoil 之后：行注入先于档位写入
         var prismGreen = false;
         try { prismGreen = PrismTower.TryInjectFast(); } catch (Exception e) { RedAlertTowersPlugin.Trace("ticker Prism: " + e.Message); }
+        try { NuclearReactor.TryInjectFast(); } catch (Exception e) { RedAlertTowersPlugin.Trace("ticker Nuclear: " + e.Message); }
         if (coilGreen && prismGreen)   // 表注入全绿后才自愈：表没注入好就重建会白白耗掉每台 3 次的尝试机会
         {
             try { DeviceModelHeal.HealModellessDevices(); } catch (Exception e) { RedAlertTowersPlugin.Trace("ticker Heal: " + e.Message); }
