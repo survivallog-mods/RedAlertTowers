@@ -40,6 +40,8 @@ internal static class NuclearReactorModel
             if (inst == null) return null;
             inst.name = "NuclearReactor";
 
+            var box = RootBounds(inst);
+
             var yaw = new Vector3(0f, YawOffset, 0f);
             if (root != null)
             {
@@ -57,7 +59,7 @@ internal static class NuclearReactorModel
                 inst.transform.localScale = Vector3.one * InstallScale;
             }
 
-            EnsureCollider(inst);
+            EnsureCollider(inst, box);
             _spawned++;
             if (_spawned <= 3)
                 Trace("[Nuclear] model supplied #" + _spawned + " pos=" + inst.transform.position
@@ -131,30 +133,38 @@ internal static class NuclearReactorModel
             Trace("[Nuclear] prefab missing in bundle");
     }
 
-    /// <summary>默认根契约：根下没有任何 Collider 时在根上加 BoxCollider，中心与尺寸取全部 Renderer 包围盒在根局部系的值。</summary>
-    private static void EnsureCollider(GameObject inst)
+    /// <summary>全部 Renderer 包围盒在根局部系的合包围盒，没有渲染器时为 null。必须在实例挂父、旋转缩放之前调：
+    /// 那时实例在世界原点、单位变换，世界包围盒的八角点转回根局部系就是模型自身的包围盒。</summary>
+    private static Bounds? RootBounds(GameObject inst)
     {
-        if (inst.GetComponentInChildren<Collider>(true) != null) return;
         var t = inst.transform;
         var b = default(Bounds);
         var has = false;
         var rs = inst.GetComponentsInChildren<Renderer>(true);
         for (var i = 0; i < rs.Length; i++)
         {
-            var lb = rs[i].localBounds;
+            var wb = rs[i].bounds;
             for (var c = 0; c < 8; c++)
             {
-                var corner = lb.min + Vector3.Scale(lb.size, new Vector3(
-                    (c & 1) == 0 ? 0f : 1f, (c & 2) == 0 ? 0f : 1f, (c & 4) == 0 ? 0f : 1f));
-                var p = t.InverseTransformPoint(rs[i].transform.TransformPoint(corner));
+                var p = t.InverseTransformPoint(new Vector3(
+                    (c & 1) == 0 ? wb.min.x : wb.max.x, (c & 2) == 0 ? wb.min.y : wb.max.y,
+                    (c & 4) == 0 ? wb.min.z : wb.max.z));
                 if (has) b.Encapsulate(p);
                 else { b = new Bounds(p, Vector3.zero); has = true; }
             }
         }
+        if (!has) return null;
+        return b;
+    }
+
+    /// <summary>默认根契约：根下没有任何 Collider 时在根上加 BoxCollider，中心与尺寸取全部 Renderer 包围盒在根局部系的值。</summary>
+    private static void EnsureCollider(GameObject inst, Bounds? box)
+    {
+        if (inst.GetComponentInChildren<Collider>(true) != null) return;
         var col = inst.AddComponent<BoxCollider>();
-        if (!has) return;
-        col.center = b.center;
-        col.size = b.size;
+        if (!box.HasValue) return;
+        col.center = box.Value.center;
+        col.size = box.Value.size;
     }
 
     private static void Trace(string s) => RedAlertTowersPlugin.Trace(s);
