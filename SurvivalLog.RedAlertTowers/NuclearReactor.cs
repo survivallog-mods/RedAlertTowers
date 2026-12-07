@@ -290,6 +290,7 @@ internal static class NuclearReactor
         private static bool Prefix(GameCore.HotUpdate.Battle.Logic.Furniture __instance, int __0)
         {
             if (__0 != Id) return true;
+            if (RedAlertTowersPlugin.Enabled != null && !RedAlertTowersPlugin.Enabled.Value) return true;
             try
             {
                 if (!IsGreen()) RedAlertTowersPlugin.Trace("[Nuclear] pre-init inject id=" + __instance.InstanceId);
