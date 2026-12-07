@@ -341,7 +341,8 @@
 最小待机特效，与两座塔「待机有呼吸」的风格一致，也是开关机的可视指示：
 
 - 堆芯环内液面上盖一张朝上的加色面片（现有 `EG_GlowQuad` 着色器），位置 = 堆芯中心（包内 y ≈ 1.70），半径约 1.35（包内单位），随安装缩放。
-- **物料现状**：现有 bundle `redalert_nuclear_reactor` 里只有网格和它的材质，没有特效材质。做这个特效要先给 `_tools/EGAssets/Assets/Editor/EGNuclearReactorVoxel.cs` 的打包流程加一个 `EG/GlowQuad` 材质（`Fx_NuclearGlow.mat`）并重打 bundle——这是本功能唯一要动 Unity 工程的地方。
+- **物料现状**：现有 bundle `redalert_nuclear_reactor` 里只有网格和它的材质，没有特效材质。做这个特效要先给 `_tools/EGAssets/Assets/Editor/EGNuclearReactorVoxel.cs` 的打包流程加一个 `EG/GlowQuad` 材质（`Fx_NuclearGlow.mat`）并重打 bundle——这是本功能唯一要动 Unity 工程的地方。（2026-12-08 已做：bundle 1,309,943 → 1,310,429 字节。）
+- 实现备注：着色器 `EG_GlowQuad` 虽然声明了 `_Power`，源码里把衰减指数写死成 2.4，这个属性实际不可调；运行时底色写死在 `NuclearReactorFx` 里（不读材质的颜色），要换颜色改代码常量。
 - 运行中：绿色（取自冷却塔顶液面的绿）α 0.25～0.5，周期 2 秒呼吸。
 - 关机或缺料：α 0.06 静止。
 - 状态来源：`PowerManager.GetGeneratorState(实例)` 与燃料组件的 `HasFuel()`，每 0.25 秒读一次。
@@ -412,10 +413,10 @@ Harmony 前缀挂 `Furniture.OnFuelGeneratorFuelAdd(long itemId)`：
 2. 是核电站 → 走等价流程并返回 false（跳过原方法）：
    - 取 `GeneratorFuelComponent`、物品数据、配置行，任一为空即返回。
    - 配置 ID 不在辐射值表里 → 落一条 trace，返回。
-   - `AddFuel(配置 ID, 1, 辐射值, BuildFuelItemSnapshot())`；返回 false（槽满）即返回。
-   - `ItemManager.CostItem(ownerId, itemId, 1, false)` → `NotifyFuelGeneratorFuelUpdated()`。
+   - `AddFuel(配置 ID, 1, 辐射值, BuildFuelItemSnapshot())`；返回 false（槽满）→ 打 trace、`NotifyFuelGeneratorFuelUpdated()`（官方在槽满时也会通知页面重读面板数据）、返回。
+   - `ItemManager.CostItem(ownerId, itemId, 1, false)` → `NotifyFuelGeneratorFuelUpdated()` → 打 trace `[Nuclear] add id=<家具实例> meat=<配置 ID> rad=<辐射值> slots=<已用>/<上限>` → 返回。被拒时打 `[Nuclear] reject id=<家具实例> item=<配置 ID> reason=not_meat|full`。
    
-这一步调用的全是官方公开方法，与原方法逐步等价，只把「可燃判定 + 官方燃值」换成「辐射值表」。
+这一步调用的全是官方公开方法，与原方法逐步等价，只把「可燃判定 + 官方燃值」换成「辐射值表」。核电站分支的主体包在 try/catch 里：异常落 trace 并返回 false，不漏进官方路径。官方第②步里的「取配置行」与第④步「任务道具判定」省略——已反汇编核实它们对三件腐肉都是空操作（腐肉的类别是 16，任务道具判定只认类别 22）。
 
 ### 7.4 P2 界面放行与标记（`NuclearPageSkin.cs`）
 
@@ -462,7 +463,7 @@ VM 是按页面键的单例：`WebUI_FuelGenerator` 全游戏只有一个实例�
 - `RaFastTicker`（0.25 秒快注入）：不动。读档竞态由 §7.9 的前缀在家具初始化当时就地解决，不需要快注入。
 - `DeviceModelHeal`（失联模型自愈）只管登记过的塔设备；核电站不登记，也不需要（§7.9 的前缀让模型也照常拿到）。
 - **不**登记进 `ModDevices`（那是塔设备登记表，会把家具拖进被咬规则、修理规则）。图标落盘单独复用 `ModDevices.EnsureIcon`。
-- 总开关：沿用全 mod 约定，门在 ticker 上；§7 的补丁都不读总开关（同现有例外清单的口径：启动前关掉开关时表不注入、场上没有核电站，不会触发）。
+- 总开关：沿用全 mod 约定，门在 ticker 上；§7 的补丁里只有读档竞态前缀读总开关（§7.9）——开关关着时它不补表，存档里已有的核电站与两座塔一样失去配置行（等同卸载，README 已有「关闭前先拆掉」的提示）。其余补丁不读总开关（同现有例外清单的口径：开关关着时表不注入、场上没有有效的核电站，不会触发）。
 
 ### 7.9 读档竞态兜底（`NuclearReactor.cs`）
 
@@ -471,9 +472,10 @@ VM 是按页面键的单例：`WebUI_FuelGenerator` 全游戏只有一个实例�
 兜底：`Furniture.Initialize(Int32, Int32, Int32, Int32, Int32, Vector3)` **前缀**——
 
 1. 第一个参数 `configId` 不是 99008 → 立即返回 true（其余家具只多一次整数比较）。
-2. 是核电站 → 同步调 `NuclearReactor.TryInjectFast()`（幂等，表已在就什么都不做）。
-3. 返回 true，官方初始化照常跑。此时电气行已在，官方自己建燃料组件；注入成功当拍已调 `Arm()`，模型也照常拿到。
-4. 若第 2 步真的补了表，落一条 trace `[Nuclear] pre-init inject id=<实例>`。
+2. 总开关关着 → 立即返回 true，不补表。开关关着读档时，存档里已有的核电站与两座塔一样失去配置行（等同卸载）。
+3. 是核电站 → 同步调 `NuclearReactor.TryInjectFast()`（幂等，表已在就什么都不做）。
+4. 返回 true，官方初始化照常跑。此时电气行已在，官方自己建燃料组件；注入成功当拍已调 `Arm()`，模型也照常拿到。
+5. 若第 3 步真的补了表，落一条 trace `[Nuclear] pre-init inject id=<实例>`。前缀主体包在 try/catch 里：任何情况都返回 true，异常落一条 trace、绝不拦掉官方初始化（它挂在读档必经路径上）。
 
 选前缀不选后缀：后缀只能事后手工补建组件，等于重写官方建组件的两步；前缀让官方代码在表已就位的前提下自己走一遍，组件、模型都不会漏。
 
@@ -537,7 +539,8 @@ VM 是按页面键的单例：`WebUI_FuelGenerator` 全游戏只有一个实例�
 | `NuclearFuelGate.cs`（新） | P1：加料入口前缀 | < 150 |
 | `NuclearPageSkin.cs`（新） | P2 / P3：界面放行、背包标记、当前页面目标、文案切换 | < 300 |
 | `NuclearStorage.cs`（新） | P4：容量后缀 | < 100 |
-| `NuclearReactorModel.cs`（新） | bundle 供应、根契约、资源自愈 | < 300 |
+| `NuclearReactorModel.cs`（新） | bundle 供应、根契约、资源自愈、挂特效、官方家电组件树一次性取证 | < 300 |
+| `NuclearReactorFx.cs`（新） | 堆芯辉光特效组件（§6）：面片网格与材质、0.25 秒轮询开关与料量、α 呼吸 | < 300 |
 | `TowerModelSupply.cs`（改） | 加 `P_NuclearReactor` 分流 | +3 |
 | `RedAlertTowersPlugin.cs`（改） | 主巡检加核电站注入 | +3 |
 | `SurvivalLog.RedAlertTowers.csproj`（改） | 内嵌 bundle 与图标；引用游戏互操作程序集 `R3`、`ObservableCollections`（页面状态里 `ReactiveProperty<T>`、`ObservableList<T>` 所在的程序集，游戏自带，不是第三方依赖） | +4 |
@@ -580,6 +583,7 @@ VM 是按页面键的单例：`WebUI_FuelGenerator` 全游戏只有一个实例�
 13. 同装：囤鼠桃园、储物直达（CabinetEverywhere）、家具重打包（FurnitureRepack）同时在场无异常。
 14. 卸载：删 dll 读档无异常（零自定义存档字段）；卸载前先拆掉存档里的核电站。
 15. 读档竞态（无法人为制造，靠 trace 自证）：带核电站的存档连续读档多次，若出现 `[Nuclear] pre-init inject …`，说明兜底真的接住了，此时逐项复测第 3～7 条。
+16. 总开关关着、存档里已有核电站：读档无异常（核电站与两座塔一样失去配置行）；把开关打开重启后，核电站连同料槽里的腐肉恢复正常。
 
 **trace 自证行**（前缀 `[Nuclear]`）：
 

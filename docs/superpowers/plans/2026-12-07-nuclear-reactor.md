@@ -169,7 +169,7 @@
 - Create: `_tools/make_icon.py`（从 `../EndlessGuard/_tools/make_icon.py` 原样复制）
 - Modify: `SurvivalLog.RedAlertTowers/TowerModelSupply.cs`（`SupplyCore` 加一个分支）
 - Modify: `SurvivalLog.RedAlertTowers/SurvivalLog.RedAlertTowers.csproj`（两行 `EmbeddedResource`）
-- 入库（文件已存在、当前未跟踪）：`_tools/nuclear_voxel*.py` ×4、`_tools/EGAssets/Assets/Editor/EGNuclearReactorVoxel.cs`（含 `.meta`）、`_tools/EGAssets/Assets/NuclearReactorBundle*`、`_tools/EGAssets/Assets/NuclearReactorExternal*`、`_tools/EGAssets/BundleOutput/redalert_nuclear_reactor`、`.gitignore`、`docs/` 下三份新文档
+- 入库（文件已存在、尚未提交）：`_tools/nuclear_voxel*.py` ×4、`_tools/EGAssets/Assets/Editor/EGNuclearReactorVoxel.cs`（含 `.meta`）、`_tools/EGAssets/Assets/NuclearReactorBundle*`、`_tools/EGAssets/Assets/NuclearReactorExternal*`、`_tools/EGAssets/BundleOutput/redalert_nuclear_reactor`（以上未跟踪）；`.gitignore`（已跟踪文件的改动）；`docs/` 下三份新文档与本计划
 
 **Interfaces:**
 - Produces:
@@ -247,7 +247,11 @@
   - 配方行：字段集照 `PrismTower.InjectRecipe`；`ShopName`「核电站包裹」。
   - Lv4 解锁：照 `PrismTower.UnlockDefenseLv4`，追加文字 `\n新增：解锁 核电站`。
 
-- [ ] **Step 3: 加读档竞态前缀**——`NuclearReactor.cs` 内嵌套私有补丁类 `InitPrefix`：`TargetMethod` = `AccessTools.Method(typeof(GameCore.HotUpdate.Battle.Logic.Furniture), "Initialize", new[] { typeof(int), typeof(int), typeof(int), typeof(int), typeof(int), typeof(UnityEngine.Vector3) })`；`static bool Prefix(GameCore.HotUpdate.Battle.Logic.Furniture __instance, int __0)`：`__0 != Id` 直接 `return true`；否则 `if (!IsGreen()) Trace("[Nuclear] pre-init inject id=" + __instance.InstanceId);`，再调 `TryInjectFast()`，仍 `return true`。
+- [ ] **Step 3: 加读档竞态前缀**——`NuclearReactor.cs` 内嵌套私有补丁类 `InitPrefix`：`TargetMethod` = `AccessTools.Method(typeof(GameCore.HotUpdate.Battle.Logic.Furniture), "Initialize", new[] { typeof(int), typeof(int), typeof(int), typeof(int), typeof(int), typeof(UnityEngine.Vector3) })`；`static bool Prefix(GameCore.HotUpdate.Battle.Logic.Furniture __instance, int __0)`，依次：
+  1. `__0 != Id` → `return true`（其余家具只多一次整数比较）。
+  2. 总开关关着（`RedAlertTowersPlugin.Enabled` 为 false）→ `return true`，不补表。关着开关读档时，存档里已有的核电站与两座塔一样失去配置行（等同卸载）。
+  3. `if (!IsGreen()) Trace("[Nuclear] pre-init inject id=" + __instance.InstanceId);`，再调 `TryInjectFast()`，`return true`。
+  4. 第 3 步包在 try/catch 里：任何情况都返回 true，异常落一条 `[Nuclear] pre-init: <消息>`、绝不拦掉官方初始化（它挂在读档必经路径上）。
 
 - [ ] **Step 4: 接线**——`RaTicker.Update` 里 `PrismTower.TryInjectFast()` 之后加一行：`try { NuclearReactor.TryInjectFast(); } catch (Exception e) { RedAlertTowersPlugin.Trace("ticker Nuclear: " + e.Message); }`。失联模型自愈的条件（`coilGreen && prismGreen`）不动。
 
@@ -404,11 +408,11 @@
 - Consumes: `NuclearReactorModel.EnsureCollider`（Task 2）。
 - Produces:
   ```csharp
-  internal static void NuclearReactorModel.FinalizeRoot(GameObject inst);                 // 取代 EnsureCollider，Supply 里改调它
+  internal static void NuclearReactorModel.FinalizeRoot(GameObject inst, Bounds? box);        // 取代 EnsureCollider；box 是旋转缩放之前算好的根局部包围盒，Supply 里改调它
   internal static void NuclearReactorModel.TraceApplianceOnce(string path, GameObject obj);   // 只读；每个路径每会话只打一条
   ```
 
-- [ ] **Step 1: `EnsureCollider` 改名 `FinalizeRoot`**——逻辑不变（根下没有任何 `Collider` 时加 `BoxCollider`，中心与尺寸取全部 `Renderer` 包围盒在根局部系的值），`Supply` 改调它。
+- [ ] **Step 1: `EnsureCollider` 改名 `FinalizeRoot`**——逻辑不变（根下没有任何 `Collider` 时加 `BoxCollider`，中心与尺寸取 `RootBounds` 在旋转缩放之前算好的根局部包围盒），`Supply` 改调它。第一次加（或确认已有）碰撞盒时打一条一次性的 `[Nuclear] collider center=… size=…`，之后不再打。
 
 - [ ] **Step 2: 写 `TraceApplianceOnce`**——`path` 含 `P_FuelPowered` 或 `P_ElectricalTransformer` 且 `obj` 非空时打一条 `[Nuclear] appliance <path>: root=<根上全部组件类型名>; layer=<根 layer>; scale=<根 localScale>; bounds=<Renderer 合包围盒 center/size>; children=<子节点名:组件类型名;…>`；同一路径第二次起不再打。任何异常只落 trace，不外抛。
 
@@ -472,9 +476,9 @@
 - Modify: `README.md`、`ReleaseREADME.md`、`SurvivalLog.RedAlertTowers/CHANGELOG.md`、`SurvivalLog.RedAlertTowers/modcenter.json`
 - Modify: `../suite/tools/gamekb/moddeps.json`（另一个 git 仓）
 
-- [ ] **Step 1: `DESIGN.md`**——§1 功能定位加第 3 件；§2 新增 2.4「核电站」（spec §3 的官方供电机制证据、§7 的实现与挂点）；§3 代码表加六个新文件与两处改动；§4 例外清单补核电站补丁不读总开关；§6 挂点与直调清单照 spec §7.10；头部实证基线改为 gamekb `2026-12-05_27111138`；§7 验证状态等实机结果回填。
+- [ ] **Step 1: `DESIGN.md`**——§1 功能定位加第 3 件；§2 新增 2.4「核电站」（spec §3 的官方供电机制证据、§7 的实现与挂点）；§3 代码表加六个新文件与两处改动；§4 例外清单补核电站的加料 / 页面 / 储电补丁不读总开关（读档竞态前缀读，写进 §2.4）；§6 挂点与直调清单照 spec §7.10；头部实证基线改为 gamekb `2026-12-05_27111138`；§7 验证状态等实机结果回填。
 
-- [ ] **Step 2: 玩家文档**——`README.md` / `ReleaseREADME.md` 功能清单加「核电站」一段（发电 +1600/10min、储电 20000、烧腐肉条 / 块 / 排、防线 Lv4、发电机天赋对它同样生效），中英文两节都加，卸载提示补「核电站」；`CHANGELOG.md` 加一节（版本号与日期留空给作者填）；`modcenter.json` 的 `summary` 与 `usage` 从「现有两件」改为三件并补一段「核电站：家里的电源」。
+- [ ] **Step 2: 玩家文档**——`README.md` / `ReleaseREADME.md` 功能清单加「核电站」一段（发电 +1600/10min、储电 20000、烧腐肉条 / 块 / 排、防线 Lv4、发电机天赋对它同样生效），中英文两节都加；卸载提示与总开关说明里点名「已摆放的线圈和光棱塔」的地方都补上「核电站」（关总开关同样会让已有的核电站失去配置行）；`CHANGELOG.md` 加一节（版本号与日期留空给作者填）；`modcenter.json` 的 `summary` 与 `usage` 从「现有两件」改为三件并补一段「核电站：家里的电源」。
 
 - [ ] **Step 3: `moddeps.json`**——`RedAlertTowers.harmony` 追加 7 条（`params` = 参数个数）：`Furniture.OnFuelGeneratorFuelAdd`(1)、`Furniture.Initialize`(6)、`Reducer_Web_FuelGenerator.CheckFuelAdmission`(3)、`Reducer_Web_FuelGenerator.RefreshBagItems`(2)、`Reducer_Web_FuelGenerator.RA_Open`(2)、`WebUI_FuelGenerator.GetMsg`(2)、`PowerManager.CalculateCapacity`(1)；`configFields` 追加 `_Config_FurnitureElectrical_Dict`（行类型 `Config_FurnitureElectrical`，字段 ID / ElectricalType / BasePower / FuelSlotCount / FuelRate / Capacity）与 `_Config_DefenseLv_Dict` 的 `unlock_recipes`、`Info_Local`。类型的 `namespace` 前缀照该文件既有条目的写法。
 
