@@ -36,6 +36,7 @@ internal static class NuclearFuelGate
             if (!comp.AddFuel(data.ItemConfigId, 1, rad, Furniture.BuildFuelItemSnapshot(data)))
             {
                 RedAlertTowersPlugin.Trace($"[Nuclear] reject id={f.InstanceId} item={data.ItemConfigId} reason=full");
+                f.NotifyFuelGeneratorFuelUpdated();
                 return false;
             }
             im.CostItem(data.OwnerId, itemId, 1, false);
