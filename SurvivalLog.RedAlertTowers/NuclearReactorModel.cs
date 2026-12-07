@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Text;
 using BepInEx;
 using UnityEngine;
 using Object = UnityEngine.Object;
@@ -21,6 +23,8 @@ internal static class NuclearReactorModel
     private static AssetBundle _bundle;
     private static bool _loaded, _armed, _loadTraced;
     private static int _spawned;
+    private static readonly HashSet<string> _applianceTraced = new();
+    private static bool _colliderTraced;
 
     internal static void Arm() => _armed = true;
 
@@ -59,7 +63,7 @@ internal static class NuclearReactorModel
                 inst.transform.localScale = Vector3.one * InstallScale;
             }
 
-            EnsureCollider(inst, box);
+            FinalizeRoot(inst, box);
             _spawned++;
             if (_spawned <= 3)
                 Trace("[Nuclear] model supplied #" + _spawned + " pos=" + inst.transform.position
@@ -157,14 +161,80 @@ internal static class NuclearReactorModel
         return b;
     }
 
-    /// <summary>默认根契约：根下没有任何 Collider 时在根上加 BoxCollider，中心与尺寸取全部 Renderer 包围盒在根局部系的值。</summary>
-    private static void EnsureCollider(GameObject inst, Bounds? box)
+    /// <summary>默认根契约：根下没有任何 Collider 时在根上加 BoxCollider，中心与尺寸取全部 Renderer 包围盒在根局部系的值。
+    /// 碰撞盒第一次落定（新加或已有）后打一条 collider trace，之后不再打。</summary>
+    internal static void FinalizeRoot(GameObject inst, Bounds? box)
     {
-        if (inst.GetComponentInChildren<Collider>(true) != null) return;
-        var col = inst.AddComponent<BoxCollider>();
-        if (!box.HasValue) return;
-        col.center = box.Value.center;
-        col.size = box.Value.size;
+        var col = inst.GetComponentInChildren<Collider>(true);
+        if (col == null)
+        {
+            var add = inst.AddComponent<BoxCollider>();
+            if (box.HasValue)
+            {
+                add.center = box.Value.center;
+                add.size = box.Value.size;
+            }
+            col = add;
+        }
+        if (_colliderTraced) return;
+        _colliderTraced = true;
+        try
+        {
+            var boxCol = col.TryCast<BoxCollider>();
+            Trace("[Nuclear] collider center=" + (boxCol != null ? boxCol.center : col.bounds.center)
+                  + " size=" + (boxCol != null ? boxCol.size : col.bounds.size));
+        }
+        catch (Exception e) { Trace("[Nuclear] collider trace: " + e.Message); }
+    }
+
+    /// <summary>官方家电组件树取证（只读）：path 含 P_FuelPowered / P_ElectricalTransformer 且 obj 非空时打一条组件树 trace，
+    /// 每个路径每会话只打第一条；任何异常只落 trace、不外抛。</summary>
+    internal static void TraceApplianceOnce(string path, GameObject obj)
+    {
+        try
+        {
+            if (obj == null || path == null
+                || (path.IndexOf("P_FuelPowered", StringComparison.Ordinal) < 0
+                    && path.IndexOf("P_ElectricalTransformer", StringComparison.Ordinal) < 0))
+                return;
+            if (!_applianceTraced.Add(path)) return;
+
+            var b = default(Bounds);
+            var has = false;
+            var rs = obj.GetComponentsInChildren<Renderer>(true);
+            for (var i = 0; i < rs.Length; i++)
+            {
+                if (has) b.Encapsulate(rs[i].bounds);
+                else { b = rs[i].bounds; has = true; }
+            }
+
+            var t = obj.transform;
+            var sb = new StringBuilder();
+            for (var i = 0; i < t.childCount; i++)
+            {
+                var child = t.GetChild(i);
+                if (i > 0) sb.Append(';');
+                sb.Append(child.name).Append(':').Append(CompsOf(child.gameObject));
+            }
+            Trace("[Nuclear] appliance " + path + ": root=" + CompsOf(obj) + "; layer=" + obj.layer
+                  + "; scale=" + t.localScale + "; bounds=center=" + b.center + " size=" + b.size
+                  + "; children=" + sb);
+        }
+        catch (Exception e) { Trace("[Nuclear] appliance trace: " + e.Message); }
+    }
+
+    /// <summary>节点上的组件类型名清单（il2cpp 类型名，逗号分隔，缺失组件记 null）。</summary>
+    private static string CompsOf(GameObject go)
+    {
+        var comps = go.GetComponents<Component>();
+        var sb = new StringBuilder();
+        for (var i = 0; i < comps.Length; i++)
+        {
+            if (i > 0) sb.Append(',');
+            var c = comps[i];
+            sb.Append(c == null ? "null" : c.GetIl2CppType().Name);
+        }
+        return sb.ToString();
     }
 
     private static void Trace(string s) => RedAlertTowersPlugin.Trace(s);

@@ -113,13 +113,15 @@ internal static class TowerModelSupply
 
     private static bool _verifyTraced;
 
-    /// <summary>补发核心（只分发）：原结果非空或路径为空即原样返回；路径含线圈 / 光棱塔 / 核电站资源名时交各自的模型供应
-    ///（它们未接管时返回 null），未接管则原样返回官方值。任何异常→原样放行官方值。</summary>
+    /// <summary>补发核心（只分发）：原结果非空或路径为空即原样返回（官方家电先打一条组件树取证 trace）；
+    /// 路径含线圈 / 光棱塔 / 核电站资源名时交各自的模型供应（它们未接管时返回 null），未接管则原样返回官方值。
+    /// 任何异常→原样放行官方值。</summary>
     private static GameObject SupplyCore(string path, GameObject fallback, GameObject root, bool worldStays,
         Vector3? localPos, Vector3? localEuler, Vector3? localScale)
     {
         try
         {
+            if (fallback != null) NuclearReactorModel.TraceApplianceOnce(path, fallback);
             if (fallback != null || path == null) return fallback;
             if (!_verifyTraced && (path.IndexOf(TeslaCoil.ResName, StringComparison.Ordinal) >= 0
                                 || path.IndexOf(PrismTower.ResName, StringComparison.Ordinal) >= 0
