@@ -5,12 +5,15 @@ using GameCore.HotUpdate.Battle.Logic;
 
 namespace SurvivalLog.RedAlertTowers;
 
-/// <summary>核电站页面放行与背包标记（spec docs/superpowers/specs/2026-12-07-nuclear-reactor-design.md §7.4/§7.5）。
+/// <summary>核电站页面放行、背包标记与文案切换（spec docs/superpowers/specs/2026-12-07-nuclear-reactor-design.md §7.4/§7.5）。
 /// 核电站复用官方燃油发电机页，页面层官方按 Config_Item.Burnable 判「能不能放」——腐肉不可燃，不换皮的话页面会把腐肉全拦下。
-/// CheckFuelAdmission 前缀只拦核电站页面：改按辐射值表准入、拒绝时弹「仅接受腐肉 / 燃料槽已满」并跳过原方法；RefreshBagItems
-/// 后缀只在核电站页面把背包标记换成「是否腐肉 + 辐射值」；RA_Open 前缀记下当前页面是不是核电站（RA_Open 内部就会调
-/// RefreshBagItems，挂后缀来不及）。非核电站页面一律走官方逻辑：放行前缀一次整数比较即放行原方法，背包后缀只读一个静态标记。
-/// 三个补丁的异常都落 trace、不往外抛。挂载走 RedAlertTowersPlugin.Load 的逐类自动装配（[HarmonyPatch] 只挂下方嵌套补丁类，
+/// CheckFuelAdmission 前缀（AdmissionPrefix）只拦核电站页面：改按辐射值表准入、拒绝时弹「仅接受腐肉 / 燃料槽已满」并跳过
+/// 原方法；RefreshBagItems 后缀（BagPostfix）只在核电站页面把背包标记换成「是否腐肉 + 辐射值」；RA_Open 前缀（OpenPrefix）
+/// 记下当前页面是不是核电站（RA_Open 内部就会调 RefreshBagItems，挂后缀来不及），背包标记与文案切换都读它。非核电站页面
+/// 一律走官方逻辑：放行前缀一次整数比较即放行原方法，背包后缀只读一个静态标记。文案切换在 GetMsg 前缀（TextsPrefix）：
+/// 页面模型是全局单例、所有发电机共用一份文案，按「当前目标 + 标题现值」判定——核电站页面就换成核电站文案，非核电站页面
+/// 若标题还是核电站文案就调一次 InitLocalText() 复位；稳态只读标题、什么都不写。
+/// 四个补丁的异常都落 trace、不往外抛。挂载走 RedAlertTowersPlugin.Load 的逐类自动装配（[HarmonyPatch] 只挂下方嵌套补丁类，
 /// 本外层类不带），本类不自建 Harmony 实例。</summary>
 internal static class NuclearPageSkin
 {
