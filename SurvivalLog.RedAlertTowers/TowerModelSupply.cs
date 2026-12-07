@@ -7,7 +7,8 @@ namespace SurvivalLog.RedAlertTowers;
 
 /// <summary>
 /// 模型补发：Harmony POSTFIX 挂三个 BattleResource.LoadGameObject 重载（1 / 3 / 5 参），按资源名分发给本 mod 的模型供应
-///（含 P_TeslaCoil → TeslaCoilModel.Supply；含 P_PrismTower → PrismTowerModel.Supply），未接管时原样返回官方结果。
+///（含 P_TeslaCoil → TeslaCoilModel.Supply；含 P_PrismTower → PrismTowerModel.Supply；含 P_NuclearReactor →
+/// NuclearReactorModel.Supply），未接管时原样返回官方结果。
 /// 机制裁定：原方法全量照跑、其余路径零扰动；选 POSTFIX 而非 PREFIX 的理由：PREFIX skip 需自补三重载的
 /// SetParent/AddDict 语义（漂移面更大）。资源名走子串宽松匹配（家具行 ResName 原样进 LoadGameObject 的具体串格式无旁证，
 /// 全路径/裸名两种可能都兼容）。失败模式（两态均隔离）：补丁未挂载（interop 漂移/签名变化）→ 原方法照常返 null →
@@ -112,7 +113,7 @@ internal static class TowerModelSupply
 
     private static bool _verifyTraced;
 
-    /// <summary>补发核心（只分发）：原结果非空或路径为空即原样返回；路径含线圈 / 光棱塔资源名时交各自的模型供应
+    /// <summary>补发核心（只分发）：原结果非空或路径为空即原样返回；路径含线圈 / 光棱塔 / 核电站资源名时交各自的模型供应
     ///（它们未接管时返回 null），未接管则原样返回官方值。任何异常→原样放行官方值。</summary>
     private static GameObject SupplyCore(string path, GameObject fallback, GameObject root, bool worldStays,
         Vector3? localPos, Vector3? localEuler, Vector3? localScale)
@@ -121,7 +122,8 @@ internal static class TowerModelSupply
         {
             if (fallback != null || path == null) return fallback;
             if (!_verifyTraced && (path.IndexOf(TeslaCoil.ResName, StringComparison.Ordinal) >= 0
-                                || path.IndexOf(PrismTower.ResName, StringComparison.Ordinal) >= 0))
+                                || path.IndexOf(PrismTower.ResName, StringComparison.Ordinal) >= 0
+                                || path.IndexOf(NuclearFuelMath.ResName, StringComparison.Ordinal) >= 0))
             {
                 _verifyTraced = true;
                 RedAlertTowersPlugin.Trace("[RA] model supply patches verify=" + VerifyPatches());
@@ -136,6 +138,12 @@ internal static class TowerModelSupply
             {
                 var prism = PrismTowerModel.Supply(path, root, worldStays, localPos, localEuler, localScale);
                 if (prism != null) return prism;
+                return fallback;
+            }
+            if (path.IndexOf(NuclearFuelMath.ResName, StringComparison.Ordinal) >= 0)
+            {
+                var nuclear = NuclearReactorModel.Supply(path, root, worldStays, localPos, localEuler, localScale);
+                if (nuclear != null) return nuclear;
                 return fallback;
             }
             return fallback;

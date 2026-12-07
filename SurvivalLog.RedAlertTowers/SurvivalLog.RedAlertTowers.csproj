@@ -28,6 +28,8 @@
     <EmbeddedResource Include="Resources\eg_buff_coil_link.png" />
     <EmbeddedResource Include="..\_tools\EGAssets\BundleOutput\endlessguard_tesla" LogicalName="SurvivalLog.RedAlertTowers.Resources.endlessguard_tesla" />
     <EmbeddedResource Include="..\_tools\EGAssets\BundleOutput\endlessguard_prism" LogicalName="SurvivalLog.RedAlertTowers.Resources.endlessguard_prism" />
+    <EmbeddedResource Include="Resources\ra_nuclear_reactor.png" />
+    <EmbeddedResource Include="..\_tools\EGAssets\BundleOutput\redalert_nuclear_reactor" LogicalName="SurvivalLog.RedAlertTowers.Resources.redalert_nuclear_reactor" />
   </ItemGroup>
 
   <ItemGroup>

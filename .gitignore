@@ -16,5 +16,10 @@ _tools/EGAssets/Assets/TeslaCoilExternal/textures/
 # 光棱塔原始贴图约 58MB，不入库；来源 Sketchfab「Red Alert 2 - Allied Prism tower」（CC BY 4.0，Ska-Ara），重打 bundle 需放回
 # （zip 内 source/model.zip → model/textures，只取 7 张：1001/1002 的 albedo/normal/AO、1003 的 albedo）
 _tools/EGAssets/Assets/PrismTowerExternal/textures/
+# BuildAssetBundles 的清单副产物，运行时用不到
+_tools/EGAssets/BundleOutput/*.manifest
+_tools/EGAssets/BundleOutput/BundleOutput
 # 离线自测的审核出图
 _candidates/
+# Python 字节码缓存
+__pycache__/
