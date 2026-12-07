@@ -10,6 +10,7 @@ namespace EGAssets
     /// <summary>把体素复刻的核子反应炉打成游戏用 AssetBundle（redalert_nuclear_reactor）：
     /// 读 nuclear_voxel.py 写出的二进制（NuclearReactorExternal/NuclearReactorVoxelQuads.bin）→ 网格 → 挂到根下 → prefab → bundle。
     /// 网格只有位置和顶点色（没有法线和 UV），材质是工程自带的 EG/UnlitOpaque 顶点色——颜色里已经带着原版的光照。
+    /// 另带一个特效材质 Fx_NuclearGlow（EG/GlowQuad 加色面片，堆芯辉光用；不在 prefab 里，运行时由 mod 侧克隆后改色）。
     /// 根在原点、正面朝 +Z、地面 y=0，与线圈 / 光棱塔的约定一致；安装缩放由 mod 侧定。</summary>
     internal static class NuclearReactorVoxelBundle
     {
@@ -63,6 +64,14 @@ namespace EGAssets
             var shader = Shader.Find("EG/UnlitOpaque");
             if (shader == null) throw new Exception("EG/UnlitOpaque shader 缺失");
             AssetDatabase.CreateAsset(new Material(shader) { name = "NR_Voxel", color = Color.white }, matPath);
+            var fxMatPath = Dir + "/Fx_NuclearGlow.mat";
+            AssetDatabase.DeleteAsset(fxMatPath);
+            var glowShader = Shader.Find("EG/GlowQuad");
+            if (glowShader == null) throw new Exception("EG/GlowQuad shader 缺失");
+            var fxMat = new Material(glowShader) { name = "Fx_NuclearGlow" };
+            fxMat.SetColor("_Color", new Color(0.49f, 1f, 0.37f, 0.35f));
+            fxMat.SetFloat("_Power", 2.4f);
+            AssetDatabase.CreateAsset(fxMat, fxMatPath);
 
             var root = new GameObject(PrefabName);
             var model = new GameObject("Model");
@@ -77,6 +86,7 @@ namespace EGAssets
 
             MarkBundle(meshPath);
             MarkBundle(matPath);
+            MarkBundle(fxMatPath);
             MarkBundle(prefabPath);
 
             var outFull = Path.GetFullPath("BundleOutput");

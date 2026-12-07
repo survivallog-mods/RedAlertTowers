@@ -3,14 +3,15 @@ using System.Collections.Generic;
 using System.IO;
 using System.Text;
 using BepInEx;
+using Il2CppInterop.Runtime.Injection;
 using UnityEngine;
 using Object = UnityEngine.Object;
 
 namespace SurvivalLog.RedAlertTowers;
 
 /// <summary>核电站模型供应：拦截 BattleResource.LoadGameObject 的 P_NuclearReactor 请求，
-/// 用体素复刻 bundle 里的 prefab 实例化（网格自带顶点色材质：不换材质、不挂特效），补默认根契约
-///（根下没有 Collider 时按渲染包围盒加 BoxCollider，待实机校正）。
+/// 用体素复刻 bundle 里的 prefab 实例化（网格自带顶点色材质：不换材质），补默认根契约
+///（根下没有 Collider 时按渲染包围盒加 BoxCollider，待实机校正），挂堆芯辉光特效组件。
 /// 退回主菜单后资源被引擎回收时自动从 bundle 重载（同光棱塔）。</summary>
 internal static class NuclearReactorModel
 {
@@ -68,6 +69,7 @@ internal static class NuclearReactorModel
             if (_spawned <= 3)
                 Trace("[Nuclear] model supplied #" + _spawned + " pos=" + inst.transform.position
                       + " scale=" + inst.transform.localScale);
+            AttachFx(inst);
             return inst;
         }
         catch (Exception e)
@@ -94,6 +96,9 @@ internal static class NuclearReactorModel
         _loaded = true;
         try
         {
+            if (!ClassInjector.IsTypeRegisteredInIl2Cpp<NuclearReactorFx>())
+                ClassInjector.RegisterTypeInIl2Cpp<NuclearReactorFx>();
+
             var path = Path.Combine(Paths.PluginPath, "RedAlertTowers", "assets", "redalert_nuclear_reactor");
             TeslaCoilModel.EnsureBundleFile(BundleResource, path, "Nuclear");
             if (!File.Exists(path))
@@ -185,6 +190,17 @@ internal static class NuclearReactorModel
                   + " size=" + (boxCol != null ? boxCol.size : col.bounds.size));
         }
         catch (Exception e) { Trace("[Nuclear] collider trace: " + e.Message); }
+    }
+
+    private static void AttachFx(GameObject inst)
+    {
+        try
+        {
+            if (inst.GetComponent<NuclearReactorFx>() != null) return;
+            var fx = inst.AddComponent<NuclearReactorFx>();
+            fx.Init(_bundle, inst);
+        }
+        catch (Exception e) { Trace("[Nuclear] fx: " + e.Message); }
     }
 
     /// <summary>官方家电组件树取证（只读）：path 含 P_FuelPowered / P_ElectricalTransformer 且 obj 非空时打一条组件树 trace，
