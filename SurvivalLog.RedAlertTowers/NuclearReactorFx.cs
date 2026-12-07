@@ -44,8 +44,7 @@ internal sealed class NuclearReactorFx : MonoBehaviour
                 Trace("[NuclearFx] FAIL 特效材质缺失");
                 return;
             }
-            _color = src.GetColor("_Color");
-            _color.a = AlphaOff;
+            _color = new Color(0.49f, 1f, 0.37f, AlphaOff);
             _mat = new Material(src);
             _mat.SetColor("_Color", _color);
 
