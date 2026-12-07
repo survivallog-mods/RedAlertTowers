@@ -1,0 +1,99 @@
+using System;
+using System.Reflection;
+using HarmonyLib;
+using GameCore.HotUpdate.Battle.Logic;
+
+namespace SurvivalLog.RedAlertTowers;
+
+/// <summary>核电站页面放行与背包标记（spec docs/superpowers/specs/2026-12-07-nuclear-reactor-design.md §7.4/§7.5）。
+/// 核电站复用官方燃油发电机页，页面层官方按 Config_Item.Burnable 判「能不能放」——腐肉不可燃，不换皮的话页面会把腐肉全拦下。
+/// CheckFuelAdmission 前缀只拦核电站页面：改按辐射值表准入、拒绝时弹「仅接受腐肉 / 燃料槽已满」并跳过原方法；RefreshBagItems
+/// 后缀只在核电站页面把背包标记换成「是否腐肉 + 辐射值」；RA_Open 前缀记下当前页面是不是核电站（RA_Open 内部就会调
+/// RefreshBagItems，挂后缀来不及）。非核电站页面一律走官方逻辑：放行前缀一次整数比较即放行原方法，背包后缀只读一个静态标记。
+/// 三个补丁的异常都落 trace、不往外抛。挂载走 RedAlertTowersPlugin.Load 的逐类自动装配（[HarmonyPatch] 只挂下方嵌套补丁类，
+/// 本外层类不带），本类不自建 Harmony 实例。</summary>
+internal static class NuclearPageSkin
+{
+    /// <summary>最近一次 RA_Open 的目标是不是核电站：背包标记与页面文案切换都读它。</summary>
+    internal static bool IsReactorPage { get; private set; }
+
+    /// <summary>最近一次 RA_Open 的目标家具实例。</summary>
+    internal static long TargetId { get; private set; }
+
+    /// <summary>CheckFuelAdmission 前缀用：复刻官方判定的拒绝（任务道具那一条对腐肉不适用，省掉），只把「可燃」换成辐射值表。
+    /// 物品配置 ID 取不到按不是腐肉；已用槽数取 FuelItems.Count，上限取 FuelSlotCount（含天赋扩容）。拒绝时自己弹提示。</summary>
+    internal static bool ComputeAdmission(long itemId, GameCore.HotUpdate.ReduxUI.State_Web_FuelGenerator state)
+    {
+        var cfgId = GameCore.HotUpdate.BaseSingleton<BattleLogicWorld>.Instance?._ItemManager?.GetItemData(itemId)?.ItemConfigId ?? 0;
+        var verdict = NuclearFuelMath.Admit(cfgId, state.FuelItems.Count, state.FuelSlotCount.Value);
+        if (verdict == NuclearFuelMath.Admission.NotMeat) GameCore.HotUpdate.ReduxUI.Ac_PopText_AddPopText.SendAction("仅接受腐肉");
+        else if (verdict == NuclearFuelMath.Admission.Full) GameCore.HotUpdate.ReduxUI.Ac_PopText_AddPopText.SendAction("燃料槽已满");
+        return verdict == NuclearFuelMath.Admission.Ok;
+    }
+
+    /// <summary>RefreshBagItems 后缀用：不是核电站页面直接返回；否则按下标遍历背包，把每件的「可燃 / 燃值」换成
+    /// 「是否腐肉 / 辐射值表查到的值（非腐肉为 0）」——官方填的是 Config_Item.Burnable 与官方燃值。</summary>
+    internal static void MarkBag(ObservableCollections.ObservableList<GameCore.HotUpdate.ReduxUI.Data_Web_FuelGenerator_Item> bag)
+    {
+        if (!IsReactorPage) return;
+        for (var i = 0; i < bag.Count; i++)
+        {
+            var it = bag[i];
+            var cfg = it.ConfigId.Value;
+            it.Burnable.Value = NuclearFuelMath.IsMeat(cfg);
+            it.BurnValue.Value = NuclearFuelMath.RadiationOf(cfg);
+        }
+    }
+
+    /// <summary>RA_Open 前缀挂点（参数按位置绑定 __0）：进任何发电机页都先记下目标，是核电站再落一条 trace。
+    /// 异常落 trace 不往外抛——抛了页面打不开。</summary>
+    [HarmonyPatch]
+    private static class OpenPrefix
+    {
+        private static MethodBase TargetMethod() =>
+            AccessTools.Method(typeof(GameCore.HotUpdate.ReduxUI.Reducer_Web_FuelGenerator), "RA_Open");
+
+        private static void Prefix(GameCore.HotUpdate.ReduxUI.Ac_FuelGenerator_Open __0)
+        {
+            try
+            {
+                IsReactorPage = __0.ElectricalFurnitureId == NuclearFuelMath.Id;
+                TargetId = __0.TargetId;
+                if (IsReactorPage)
+                    RedAlertTowersPlugin.Trace($"[Nuclear] page skin target={TargetId} elec={NuclearFuelMath.Id}");
+            }
+            catch (Exception e) { RedAlertTowersPlugin.Trace("[Nuclear] page open: " + e.Message); }
+        }
+    }
+
+    /// <summary>CheckFuelAdmission 前缀挂点：true=跑原方法（非核电站页面、异常）；false=跳过原方法（核电站页面，结论写在 __result）。
+    /// 「不是核电站页面 → 放行」在 try 之外：官方发电机页面只多一次整数比较。异常时返回 true 改跑官方原判定——官方对腐肉按
+    /// 不可燃拒绝，安全。</summary>
+    [HarmonyPatch]
+    private static class AdmissionPrefix
+    {
+        private static MethodBase TargetMethod() =>
+            AccessTools.Method(typeof(GameCore.HotUpdate.ReduxUI.Reducer_Web_FuelGenerator), "CheckFuelAdmission");
+
+        private static bool Prefix(long __0, GameCore.HotUpdate.ReduxUI.State_Web_FuelGenerator __1, ref bool __result)
+        {
+            if (__1.ElectricalFurnitureId != NuclearFuelMath.Id) return true;
+            try { __result = ComputeAdmission(__0, __1); return false; }
+            catch (Exception e) { RedAlertTowersPlugin.Trace("[Nuclear] page admission: " + e.Message); return true; }
+        }
+    }
+
+    /// <summary>RefreshBagItems 后缀挂点（官方调它的两处：RA_Open 末尾与 RA_RefreshBag）。异常落 trace 不往外抛——抛了只是标记没打上。</summary>
+    [HarmonyPatch]
+    private static class BagPostfix
+    {
+        private static MethodBase TargetMethod() =>
+            AccessTools.Method(typeof(GameCore.HotUpdate.ReduxUI.Reducer_Web_FuelGenerator), "RefreshBagItems");
+
+        private static void Postfix(ObservableCollections.ObservableList<GameCore.HotUpdate.ReduxUI.Data_Web_FuelGenerator_Item> __1)
+        {
+            try { MarkBag(__1); }
+            catch (Exception e) { RedAlertTowersPlugin.Trace("[Nuclear] page bag: " + e.Message); }
+        }
+    }
+}
