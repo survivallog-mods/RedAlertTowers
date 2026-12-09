@@ -99,13 +99,13 @@ Spec：`docs/superpowers/specs/2026-12-01-prism-tower-design.md`（含原版机�
 
 **被全部僵尸咬 `DeviceBiteRule`**：官方僵尸咬塔设备的伤害不走 `Config_TowerDevice`，走 GlobalSetting 表 "TowerZombieAttackDevice" 行的 Params3 串（`TowerCombatManager.ParseAttackRules`：`Z:dev:dmg` 分号串 → `attackRuleTable[(Z<<32)|dev]=dmg` + `attackableDeviceIds.Add(dev)`；`GetDeviceBiteDamage` 查表 miss = 0 伤）。2026-11-29 复核（trace 反推 + 反汇编现行版）：官方串实为 2 条——爬行者 9109 / 重甲爬行者 9110 咬电锯 36004，每口 1 伤。设备分两类：阻挡型（`AttackPriority`>0：沙包/尖刺/电网）任何僵尸都能咬，表 miss 时按僵尸 AttackValue 兜底；可穿行型（电锯/箭塔/线圈/光棱塔）只有表内点名的僵尸会咬、无兜底——故仅「参照值补表」= 只有爬行者咬且每口 1 点。`Def.BiteByAll=true` 的设备（磁暴线圈、光棱塔）对 `Config_TowerZombieType` 全部僵尸类型登记「可咬」标记——类型清单每次从游戏表实读、不写死，游戏更新新增僵尸类型时自动纳入；表值恒 1 仅作「可咬」标记（补丁失效也退化为每口 1 伤而非 0 伤）。实际咬伤时 `DeviceBiteDamagePatch` 在 `ApplyZombieBite` 内把表值置 0，官方随即走自己的 AttackValue 兜底（与阻挡型同一条路）——伤害计算与扣耐久全程在官方 TakeDamage，mod 不算伤害。登记每 2 秒复核：官方中途重建配置表（切语言/重试）后自动重放；同一会话累计追加超过 10 次即停手（连续超限 = 登记未保留，不再刷）。
 
-### 2.4 核电站：接入官方发电机家族 + 换皮（2026-12-07～12-08 实现，Task 1-9）
+### 2.4 核电站：接入官方发电机家族 + 换皮（2026-12-07～12-08 实现，Task 1-9；12-09 实机修复、模型换成作者的 3D 模型）
 
 Spec：`docs/superpowers/specs/2026-12-07-nuclear-reactor-design.md`；决策记录 `docs/adr/0003-nuclear-reactor-rides-on-official-generator.md`（怎么接入游戏）、`docs/adr/0004-zombie-meat-as-private-fuel.md`（燃料怎么做）。**本节地址为 gamekb `2026-12-05_27111138` 的 RVA**，不是 §2.1 / §2.2 的 11-26 实机地址。家具 / 包裹 / 配方 / 电气行同为 99008（ResName `P_NuclearReactor`，防线 Lv4）。
 
 **数值**（单源 `NuclearFuelMath`，注入与 P1～P4 都读它）：发电 1600 / 10 游戏分钟（= 10 台超大型燃油发电机）、储电 20000（= 2.5 台超大型储电装置）、耗料 160 辐射值 / 10 游戏分钟、8 个燃料槽。燃料只收腐肉条 26008 / 腐肉块 26009 / 腐肉排 26010，辐射值 8000 / 24000 / 72000（满功率各烧 50 / 150 / 450 拍 ≈ 8.3 / 25 / 75 游戏小时，总发电 80000 / 240000 / 720000；满仓 8 块腐肉排连烧 25 个游戏日）；每 1 辐射值发 10 电，是官方最省的燃油发电机（0.145）的 69 倍。配方「核电站包裹」= 核心芯片 ×2 + 集成电路 ×10 + 电线 ×12 + 钢化玻璃 ×8 + 碳纤维板 ×4（制作 150、发现经验 150、防御经验 40），包裹 3×3、30000，拆除返还 集成电路 ×4 + 电线 ×4 + 钢化玻璃 ×2。调参只改 `NuclearFuelMath` 的发电 / 耗料 / 辐射值表三样，互相独立。
 
-**接入方式【ADR-0003】**：登记为官方「发电机」类型（`ElectricalType` 3）的家电，带一行自己的 `Config_FurnitureElectrical`（本 mod 首次注入这张表）。官方代码零改写——结算、存档、自动开启、提醒、面板行全部由官方完成；mod 只做七类事（下文）。七个补丁里五个有早退——加料入口、页面准入、背包后缀、储电后缀、读档前缀——进门第一句都是「不是核电站 / 不是核电站页面就原样返回」；另两个没有早退：记当前页面目标的 `RA_Open` 前缀对任何发电机页面都只读两个属性记进静态标记（不拦原方法、不碰官方数据），页面文案的 `GetMsg` 前缀按「当前页面 + 标题现值」判定——核电站页面才覆盖文案，非核电站页面只在标题残留核电站文案时调一次官方 `InitLocalText()` 复位，其余什么都不做。
+**接入方式【ADR-0003】**：登记为官方「发电机」类型（`ElectricalType` 3）的家电，带一行自己的 `Config_FurnitureElectrical`（本 mod 首次注入这张表）。官方代码零改写——结算、存档、自动开启、提醒、面板行全部由官方完成；mod 只做七类事（下文）。七个补丁里五个有早退——加料入口、页面准入、背包后缀、储电后缀、读档前缀——进门先判「不是核电站 / 不是核电站页面就原样返回」（储电后缀要先数一遍座数，为 0 即返回）；另两个没有早退：记当前页面目标的 `RA_Open` 前缀对任何发电机页面都只读两个属性记进静态标记（不拦原方法、不碰官方数据），页面文案的 `GetMsg` 前缀按「当前页面 + 标题现值」判定——核电站页面才覆盖文案，非核电站页面只在标题残留核电站文案时调一次官方 `InitLocalText()` 复位，其余什么都不做。
 
 **官方供电机制**（反汇编实证，spec §3）：
 
@@ -118,17 +118,17 @@ Spec：`docs/superpowers/specs/2026-12-07-nuclear-reactor-design.md`；决策记
 7. **终审补充证据**（2026-12-08 反汇编，同为 12-05 基线 RVA；下次核对直接用）：
    - 页面「需要蓄电池」的条件 = `PowerManager.TotalCapacity > 0`（`Furniture.BuildFuelGeneratorPanelData` 0x3159615 处），所以只有核电站、没有蓄电池的家也能开自动开启。
    - `Furniture.Initialize` 的唯一调用方是 `AgentManager.CreateFurniture`（0x3124B60）；它先查家具行，查不到走 0x3124DBC 打一条官方 `LogError` 后返回 null——关着总开关读档时核电站整件被跳过，不存在「有 ID 没有配置行」的家具。
-   - 页面消息的顺序：`OnBtOpenFuelGenerator`（0x2A91D50）先派发动作再开页；`WebUILayer.SendMessageToPage`（0x2E33906）先 `FlushDirtyLists` 再取消息——所以 `RA_Open` 前缀写的标记一定先于页面读取。
+   - 页面消息的顺序：`OnBtOpenFuelGenerator`（0x2A91D50）先派发动作再开页；`WebUILayer.SendMessageToPage`（0x2E33750，其中 0x2E33906 处）先 `FlushDirtyLists` 再取消息——所以 `RA_Open` 前缀写的标记一定先于页面读取。
    - 拆除路径不调 `RestoreFuelItemToBag`（`TryGetDemolishBlockTip` 只拦运行中的）：关机且带料时拆除，料槽里的腐肉不退回，官方发电机同款。
 
 **七类事**（spec §7 的 P0–P6；七个新挂点与直调清单见 §6）：
 
-1. **P0 五表注入**（`NuclearReactor.cs`）：`Config_FurnitureElectrical` 99008（Generator 3，1600 / 160 / 8；`Capacity` 20000 官方不读、由 P4 读它——单一数据源；`FuelCost` / `InjectPower` 填 0）、`Config_Furniture` 99008（逐字段照抄官方 42002「超大型燃油发电机」，`SlotType` 3、`FurnitureFunc` [1755]、`FsmName` 留空、`InCodex` false、`RemoveGet` [集成电路 ×4, 电线 ×4, 钢化玻璃 ×2]）、`Config_Item` 99008「核电站包裹」（`TargetFurnitureID` 99008、`UseAction` 100026004、`CanUsePeace` true——同官方家电包裹，和平期也能拆封）、`Config_ProductionList` 99008、`Config_DefenseLv` Lv4（`unlock_recipes` 判缺追加 99008，`Info_Local` 追加「\n新增：解锁 核电站」，与两座塔同一写法）。结构照抄两座塔的 `EnsureTables`：幂等 + 哨兵重放 + `TryInjectFast()`；哨兵 = 五张表的键都在且 Lv4 的 `unlock_recipes` 含 99008，全绿当拍调 `NuclearReactorModel.Arm()`。入口在 `RaTicker`（§2.3），自身不读总开关。
+1. **P0 五表注入**（`NuclearReactor.cs`）：`Config_FurnitureElectrical` 99008（Generator 3，1600 / 160 / 8；`Capacity` 20000 官方不读、由 P4 读它——单一数据源；`FuelCost` / `InjectPower` 填 0）、`Config_Furniture` 99008（逐字段照抄官方 42002「超大型燃油发电机」，`SlotType` 3、`FurnitureFunc` [1755]、`FsmName` 留空、`InCodex` false、`RemoveGet` [集成电路 ×4, 电线 ×4, 钢化玻璃 ×2]）、`Config_Item` 99008「核电站包裹」（`TargetFurnitureID` 99008、`UseAction` 100026004、`CanUsePeace` true——同官方家电包裹，和平期也能拆封）、`Config_ProductionList` 99008（`NoteCategory` 5＝工作台「电力能源」页签；6 是防御设施）、`Config_DefenseLv` Lv4（`unlock_recipes` 判缺追加 99008，`Info_Local` 追加「\n新增：解锁 核电站」，与两座塔同一写法）。结构照抄两座塔的 `EnsureTables`：幂等 + 哨兵重放 + `TryInjectFast()`；哨兵 = 五张表的键都在且 Lv4 的 `unlock_recipes` 含 99008，全绿当拍调 `NuclearReactorModel.Arm()`。入口在 `RaTicker`（§2.3），自身不读总开关。
 2. **P1 加料入口换皮**（`NuclearFuelGate.cs`）：前缀挂 `Furniture.OnFuelGeneratorFuelAdd(Int64)`。家具配置 ID 不是 99008 → 一次整数比较即放行原方法（官方发电机零影响）；是核电站 → 走与原方法逐步等价的流程并返回 false 跳过原方法：燃料组件 → 物品数据 → 辐射值表准入并定燃值 → `AddFuel` → `ItemManager.CostItem` → `NotifyFuelGeneratorFuelUpdated`，只把「可燃判定 + 官方燃值」换成辐射值表。槽满时同样调 `NotifyFuelGeneratorFuelUpdated()`（官方在 `AddFuel` 返回 false 时也会通知页面重读面板数据）。原方法的「取配置行」与「任务道具判定」两步省略——已反汇编核实它们对三件腐肉都是空操作（腐肉类别 16，任务道具判定只认类别 22）。核电站分支主体包在 try/catch 里：加料成功、被拒、异常都返回 false，异常不漏进官方路径。
 3. **P2 界面放行与背包标记**（`NuclearPageSkin.cs`）：前缀挂 `Reducer_Web_FuelGenerator.CheckFuelAdmission`——页面状态 `ElectricalFurnitureId` 不是 99008 即放行原方法；核电站页面复刻官方判定（`NuclearFuelMath.Admit`：不是腐肉先判拒，已用槽数达到上限再判满；上限取页面状态里的 `FuelSlotCount` **实际值，含天赋扩容**），拒绝时自己弹「仅接受腐肉 / 燃料槽已满」（`Ac_PopText_AddPopText.SendAction(string)`，中文字面量）并返回 false 跳过原方法；异常时返回 true 改跑官方判定（官方对腐肉按不可燃拒绝，安全）。后缀挂 `RefreshBagItems`——当前页面是核电站时按下标遍历背包，把每件的「可燃 / 燃值」换成「是否腐肉 / 辐射值（非腐肉为 0）」；官方调它的两处是 `RA_Open` 末尾（打开页面）与 `RA_RefreshBag`（页面开着时背包变了）。
 4. **P3 当前页面是谁、页面文案**（同文件）：VM 是按页面键的单例——`WebUI_FuelGenerator` 全游戏只有一个实例，所有发电机共用一份文案。前缀挂 `Reducer_Web_FuelGenerator.RA_Open(Ac_FuelGenerator_Open, State_Web_FuelGenerator)`，读 `ac.ElectricalFurnitureId` 记进静态标记 `IsReactorPage`（`ac.TargetId` 一并记下）——**必须是前缀：`RA_Open` 内部就会调 `RefreshBagItems`，挂后缀来不及，首次打开时背包标记会漏掉**；页面开着时标记一直有效，每次打开新页面都先经过这里，所以不需要「关闭时清掉」的挂点。前缀挂 `WebUI_FuelGenerator.GetMsg(WebJsonTools, String)` 换文案，只看 `_LocalizationMsg.pageTitle` 现值一个字段：核电站页且标题不是「反应堆控制台」→ 覆盖 `NuclearPageTexts` 的 10 个字段并 `WaitForSend = true`；非核电站页且标题是「反应堆控制台」→ 调一次官方 `InitLocalText()` 复位（它自己会标发送）；其余什么都不做（稳态零开销——不能每次 `GetMsg` 都调 `InitLocalText()`，框架若逐帧轮询就反复重发）。按现值判断、不按「上次做过什么」判断，扛住框架切语言时自己重跑 `InitLocalText()`。10 个字段：`pageTitle`「反应堆控制台」（标题后官方会自动接家具名，成「反应堆控制台 · 核电站」）、`totalBurnLabel`「总辐射值」、`heatValueLabel`「辐射值」、`fuelSectionTitle`「燃料槽（拖入腐肉 / 点击退回）」、`fuelSlotEmpty`「反应堆 (空)」、`dragHint`、`warningFuelOnly`「仅接受腐肉」、`startBtnText` / `stopBtnText`「开启 / 关闭核电站」、`autoStartHint`「储电充满后自动关机，省料」；其余 17 个（发电量、耗料、可用、燃料槽已满、自动开启等）不改。家具按钮沿用官方 1755「发电机面板」。
 5. **P4 储电**（`NuclearStorage.cs`）：后缀挂 `PowerManager.CalculateCapacity(List<Furniture>)`，数入参里的核电站座数，按电气行的 `Capacity` 累加到官方结果上。入参就是官方筛过的「在家且通电的电气家具」，核电站的计入条件与蓄电池完全一致；官方在它返回之后才乘「储能大师」倍率，核电站的容量自动享受；储电是全屋一个池子，核电站没有自己的电量状态。**选后缀**：一处补丁，恢复门槛、储能大师、自动开启全部自动对齐；登记成蓄电池类型再补发电，则发电、扣料、建组件都要补；在旁边生成隐藏蓄电池，占位、存档、拆除回收都是坑。代价：电力面板「储电」区不单列核电站一行（要拼接官方输出的 JSON 字符串，脆弱且只为了显示；面板按「蓄电池行容量 ÷ 原始总容量」给每块电池分摊，电池各行合计会小于池子总量），储电总数里有它的份额。
-6. **P5 模型与特效**（`NuclearReactorModel.cs` / `NuclearReactorFx.cs`；走既有的 `LoadGameObject` ×3 后缀，`TowerModelSupply.SupplyCore` 按资源名 `P_NuclearReactor` 分流）：bundle `redalert_nuclear_reactor`（内嵌进 dll，做法同两座塔；1,310,429 字节，含特效材质 `Fx_NuclearGlow`），prefab `NuclearReactorVoxel` 是 RA2 原版 SHP 像素图的体素复刻——按原图逐像素取色、网格自带顶点色材质（不换材质）、只保留游戏相机看得到的面。安装缩放 0.30、朝向偏转 `YawOffset` 30°——两者都是首版值，实机定：体素管线按游戏相机偏角删的面（相机在家具右前方 30°，`_tools/nuclear_voxel.py` 的 `VIEW_AZ`），实例要按这个角度摆正面，露洞就调 `YawOffset`（试 −30°）；大小不合适只调 `InstallScale`（候选 0.25 / 0.40）。**默认根契约** `FinalizeRoot(inst, box)`：根下没有任何 Collider 时加一个贴合模型的 `BoxCollider`——中心与尺寸取全部 Renderer 包围盒在根局部系的合包围盒（必须在实例挂父、旋转缩放之前算，那时实例在世界原点、单位变换）；**最终形态待作者实机回传 `[Nuclear] appliance …` 行后校正**。`TraceApplianceOnce`（由 `SupplyCore` 调）对官方家电 `P_FuelPowered` / `P_ElectricalTransformer` 实例的组件树做一次性只读取证（根组件、层、缩放、包围盒、各子节点组件），每个路径每会话一条，照它来决定根契约补哪些组件。退菜单后资源回收自愈同两座塔；`Supply` 读总开关（同两座塔）。特效：堆芯液面上一张朝上的加色面片（`EG/GlowQuad`，半边长 1.35、堆芯高度 1.70，包内单位，随根缩放），运行中 α 0.25～0.5 / 2 秒周期呼吸，关机或缺料 α 0.06 静止，是开关机的可视指示；每 0.25 秒读一次 `PowerManager.GetGeneratorState`（0x28417D0）与燃料组件 `HasFuel()`，本模型对应哪座核电站的找法同光棱塔 `IsOwnModel`。底色写死在代码里（着色器 `EG_GlowQuad` 虽声明 `_Power`，源码把衰减指数写死成 2.4，该属性不可调）。
+6. **P5 模型**（`NuclearReactorModel.cs`；走既有的 `LoadGameObject` ×3 后缀，`TowerModelSupply.SupplyCore` 按资源名 `P_NuclearReactor` 分流）：模型是作者生成的 RA2 核电站 3D 模型（GLB）。红警本体没有核电站的 3D 资产——RA2 的建筑是 2D SHP、只有单位有 VXL（`ra2.mix` 解包核实），网上也没有可用的免费模型；2026-12-01～12-09 期间自己做的三条路（按原版 SHP 逐像素取色的体素复刻、帧图集贴片、程序化建模）作者实机看过都否了，管线已删。现行管线：GLB 经 glTF Toolkit 减面到约 10 万面 → `_tools/nuclear_glb.py` 转成网格 + 贴图（左右手系转换、绕竖轴 −45°、缩放到占地 3.0 m、落到地面 y = 0）→ `EGNuclearReactorGlb.BuildBundle` 打成 bundle `redalert_nuclear_reactor`（内嵌进 dll，做法同两座塔；16,741,961 字节）。prefab `NuclearReactorGlb`：根 → `Model`（MeshFilter + MeshRenderer，单网格 120,350 顶点 / 99,588 面；贴图：底色 4096，法线、金属度 / 粗糙度各 1024）。**按米建模，供货不再缩放**（`InstallScale` 1）：占地 3.00 × 2.99 m、高 1.17 m。**朝向烘在网格顶点里，不落在模型根上**：根的位置与朝向由官方 `AgentModel.OnInit(…, position, rotation, …)` 按家具位姿设定，供货时设在根上的角度会被覆盖（2026-12-08 实机两次：根上设 30° 与 210°，进游戏是同一个背面）。**材质**是专用着色器 `EG/StudioLit`（`_tools/EGAssets/Assets/Shaders/EG_StudioLit.shader`）：主光方向与强度烘在材质里、不取场景的灯；金属面（模型自带的金属度贴图，弯管等约 12% 的面）底色压暗偏蓝并加主光高光；环境光另乘一个取自场景环境光（`ShadeSH9`）的系数，有下限（`_AmbFloor` 0.5）——场景明暗只影响整体亮度。主 Pass 不带 LightMode 标签，URP 按 SRPDefaultUnlit 渲染（同 `EG/UnlitOpaque`，这条路实机验证过）；另有 DepthOnly 与 ShadowCaster 两个 Pass。不用 URP Lit 的原因：同一份模型绑 URP Lit 实机发灰、金属弯管被画成灰蓝（2026-12-09 实机对照）；模型预览是摄影棚灯光，按场景光照画不出那个样子。**根契约** `FinalizeRoot(inst)` = `DeviceModel.Finalize(inst, ReactorShape, "nuclear")`，与两座塔同一套：罩体 `BoxCollider`、`ShowState`、`ModelAnimator`、`HeadBar` / `CenterPoint` 锚点、`NavMeshObstacle`、全链 Furniture 层；`ReactorShape` 按模型包围盒取整（罩体 3.0 × 1.25 × 3.0 m、中心 (0, 0.62, 0)）。官方家电模型根的结构与之一致（实机 `P_ElectricalTransformer`：`Transform, BoxCollider, NavMeshObstacle, ModelAnimator, ShowState, FurnitureDyePalette`，层 14，子节点 `Mesh / HeadBar / CenterPoint / FX_Run`）；首版只加了 `BoxCollider`、全链在 0 号层，实机点不选——补齐后 2026-12-09 实机已能选中、打开页面、加料。退菜单后资源回收自愈同两座塔；`Supply` 读总开关（同两座塔）。核电站不带待机特效：早期体素模型配的堆芯辉光随体素管线一起撤掉，现行构建里没有特效组件。
 7. **P6 读档竞态兜底**（`NuclearReactor.InitPrefix`）：前缀挂 `Furniture.Initialize(Int32, Int32, Int32, Int32, Int32, Vector3)`。两座塔输掉竞态只是「出生时没模型」（§2.3 快注入），对核电站更严重——燃料组件只在 `Furniture.Initialize` 当时电气行已存在才会创建（上文第 2 点），而发电量只看开关、不看有没有燃料组件，输掉竞态的核电站是个空壳：加不进料，开机下一拍被关并提示燃料耗尽，槽里的腐肉读档读不回来。前缀四步：第一个参数 `configId` 不是 99008 → 一次整数比较即返回 true；**读总开关**，关着 → 立即返回 true，不补表（存档里已有的核电站与两座塔一样失去配置行，等同卸载）；是核电站且开关开着 → 同步调 `TryInjectFast()`（幂等，表已在就什么都不做），注入成功当拍已调 `Arm()`，模型也照常拿到；返回 true，官方初始化在电气行已就位的前提下自己建组件、取模型。**选前缀不选后缀**：后缀只能事后手工补建组件，等于重写官方建组件的两步；前缀让官方代码自己走一遍，组件、模型都不会漏。主体包在 try/catch 里：任何情况都返回 true，异常落 trace、绝不拦掉官方初始化（它挂在读档必经路径上）。
 
 **接线**：`RaTicker` 在光棱塔之后多一步 `NuclearReactor.TryInjectFast()`（§2.3）；`RaFastTicker` 不动（读档竞态由 P6 在家具初始化当时就地解决，不需要快注入）；**不**登记进 `ModDevices`（那是塔设备登记表，会把家具拖进被咬规则、修理规则），图标落盘单独复用 `ModDevices.EnsureIcon`；不进悬停 buff 来源；`DeviceModelHeal` 只管登记过的塔设备，核电站不需要（P6 前缀让模型也照常拿到）。cfg 不新增键。
@@ -141,7 +141,7 @@ Spec：`docs/superpowers/specs/2026-12-07-nuclear-reactor-design.md`；决策记
 
 ## 3. 代码结构
 
-设备各自的文件沿用原名；除入口外，拆分时从囤鼠桃园剥出来的三个文件与拆分后新增的八个核电站文件都标「新」（见「来源」列）。
+设备各自的文件沿用原名；除入口外，拆分时从囤鼠桃园剥出来的三个文件与拆分后新增的七个核电站文件都标「新」（见「来源」列）。
 
 | 文件 | 职责 | 来源 |
 |---|---|---|
@@ -165,13 +165,12 @@ Spec：`docs/superpowers/specs/2026-12-07-nuclear-reactor-design.md`；决策记
 | `NuclearReactor.cs` | 核电站：99008 五表注入（电气行 / 家具行 / 包裹 / 配方 + 防线 Lv4 解锁登记，幂等 + 哨兵重放；本 mod 首次注入 `Config_FurnitureElectrical`）；`TryInjectFast()` 返回表注入是否全绿；读档竞态前缀 `InitPrefix`（`Furniture.Initialize`，读总开关，主体 try/catch，任何情况放行官方初始化） | 新（核电站） |
 | `NuclearFuelMath.cs` | 核电站纯数值内核：身份（ID / 资源名 / 三种腐肉）、电气定值（发电 / 耗料 / 槽数 / 储电）、辐射值表、加料准入 `Admit`（零游戏依赖，单测直测） | 新（核电站） |
 | `NuclearPageTexts.cs` | 核电站页面文案表（10 个字段）与「当前该用哪套文案」的判定 `ActionFor`（零游戏依赖，单测直测） | 新（核电站） |
-| `NuclearFuelGate.cs` | P1 加料入口：`Furniture.OnFuelGeneratorFuelAdd` 前缀（仅核电站走等价流程 + 辐射值表，其余放行）；`ComponentOf` 取家具上的燃料组件（特效也用它） | 新（核电站） |
+| `NuclearFuelGate.cs` | P1 加料入口：`Furniture.OnFuelGeneratorFuelAdd` 前缀（仅核电站走等价流程 + 辐射值表，其余放行）；`ComponentOf` 取家具上的燃料组件 | 新（核电站） |
 | `NuclearPageSkin.cs` | P2 / P3 页面换皮：`RA_Open` 前缀记当前页面目标、`CheckFuelAdmission` 前缀放行、`RefreshBagItems` 后缀打背包标记、`GetMsg` 前缀切换文案 | 新（核电站） |
 | `NuclearStorage.cs` | P4 储电：`PowerManager.CalculateCapacity` 后缀把核电站的容量累加进全屋容量 | 新（核电站） |
-| `NuclearReactorModel.cs` | 核电站 bundle 供应（内嵌模型包，做法同两座塔；安装缩放 0.30、朝向偏转 30°）、默认根契约 `FinalizeRoot`（贴合包围盒的 `BoxCollider`，待实机校正）、挂特效、退菜单后资源自愈；`TraceApplianceOnce` 官方家电组件树一次性取证 | 新（核电站） |
-| `NuclearReactorFx.cs` | 核电站特效组件：堆芯辉光面片，每 0.25 秒读一次开关与料量，运行中呼吸 / 关机静止 | 新（核电站） |
+| `NuclearReactorModel.cs` | 核电站 bundle 供应（内嵌模型包，做法同两座塔；模型按米建模，供货不再缩放、不再转——朝向烘在网格里）、官方根契约 `FinalizeRoot`（`DeviceModel.Finalize`）、退菜单后资源自愈 | 新（核电站） |
 | `DeviceBiteRule.cs` | 被全部僵尸咬：BiteByAll 设备对 `Config_TowerZombieType` 全部类型登记「可咬」标记（往「TowerZombieAttackDevice」.Params3 追加 `僵尸:设备:1`，每 2 秒幂等复核）；`ApplyZombieBite` 前缀/后缀维护「正在咬」窗口；`GetDeviceBiteDamage` 后缀（实际咬伤时表值置 0，官方走 AttackValue 兜底） | 新（原在囤鼠桃园经验运行时） |
-| `TowerModelSupply.cs` | 模型供货：`BattleResource.LoadGameObject` 三个重载的 postfix，按资源名分发给 `TeslaCoilModel.Supply` / `PrismTowerModel.Supply` / `NuclearReactorModel.Supply`（核电站分支随核电站加），未接管时原样返回官方结果；官方结果非空时先调 `NuclearReactorModel.TraceApplianceOnce` 打官方家电组件树取证 | 新（原在囤鼠桃园 `ArrowTowerModel.cs`） |
+| `TowerModelSupply.cs` | 模型供货：`BattleResource.LoadGameObject` 三个重载的 postfix，按资源名分发给 `TeslaCoilModel.Supply` / `PrismTowerModel.Supply` / `NuclearReactorModel.Supply`（核电站分支随核电站加），未接管时原样返回官方结果 | 新（原在囤鼠桃园 `ArrowTowerModel.cs`） |
 | `FxShared/TeslaFx*.cs`、`FxShared/PrismFxGeo.cs` / `PrismFxRig.cs` / `PrismFxPainter.cs` | 特效共享源码：运行时与 Unity 离线自测共用同一份（命名空间保持 `SurvivalLog.ModShared`） | 原样迁入 |
 | `DefenseShared/*.cs` | 公共部分（与囤鼠桃园逐字节相同）：`DefenseHost.cs`（宿主注入点）、`ModDevices.cs` / `ModDevices.Icons.cs`（设备登记表、图标落盘）、`DeviceModel.cs`（模型根契约）、`ModDeviceHover.cs`（悬停名字放行）、`DeviceRepairRule.cs`（修理算料表覆盖）、`DeviceModelHeal.cs`（失联模型自愈） | 同源副本 |
 | `ModShared\WelcomeTip.cs`、`ModShared\BagTableRw.cs` | 中枢共享源码（csproj 链入；套件统一防盗署名、`BagTable.Cm()`） | 中枢镜像 |
@@ -185,11 +184,11 @@ Spec：`docs/superpowers/specs/2026-12-07-nuclear-reactor-design.md`；决策记
 |---|---|---|
 | `General.Enabled` | true | 总开关：false=全部功能还原官方（本局已生效的改动保留，重启后完全干净）。 |
 
-三件设备（两座塔与核电站：注入 + 模型 + 特效）及其联动增伤、接力支援网不设开关、常开，只受总开关约束（作者决议「不要开关，装上即生效，不喜欢就卸载」）；核电站不新增 cfg 键。
+三件设备（两座塔：注入 + 模型 + 特效；核电站：注入 + 模型）及其联动增伤、接力支援网不设开关、常开，只受总开关约束（作者决议「不要开关，装上即生效，不喜欢就卸载」）；核电站不新增 cfg 键。
 
 已知例外（拆分前就如此，保持不改，均不读总开关）：① 线圈的「每次开火只扣一笔电」两个补丁（`CoilFirePipeline.CoilPowerCostPatch` / `CoilPowerRecordPatch`）；② 光棱塔命中音（`PrismHitSoundPatch`）；③ 被全部僵尸咬的兜底两个补丁（`DeviceBiteRule.BiteWindowPatch` / `DeviceBiteDamagePatch`）；④ 悬停名字放行（`DefenseShared\ModDeviceHover.cs`，只读显示）。它们只在场上存在线圈 / 光棱塔时才会触发：启动前关掉开关时表不注入、场上没有这两种设备，不会触发；局中关掉开关则本局内仍生效，重启后干净。
 
-拆分后新增的例外（核电站，同样不读总开关）：⑤ 加料入口（`NuclearFuelGate.FuelAddPatch`）；⑥ 页面换皮的三个补丁——放行 `AdmissionPrefix`、背包标记 `BagPostfix`、文案切换 `TextsPrefix`（`NuclearPageSkin.cs`；同文件的 `OpenPrefix` 只记当前页面是谁）；⑦ 储电补丁（`NuclearStorage.CapacityPostfix`）。它们进门先判「是不是核电站 / 是不是核电站页面」，只在核电站上才动手：启动前关掉开关时表不注入、场上没有有效的核电站，不会触发；局中关掉开关则本局内仍生效，重启后干净。**读档竞态前缀 `NuclearReactor.InitPrefix` 读总开关**（§2.4 P6）：开关关着时不补表，存档里已有的核电站与两座塔一样失去配置行（等同卸载）。此外，官方家电组件树取证（`NuclearReactorModel.TraceApplianceOnce`）是不读开关的只读诊断，挂在全部模型加载路径上——由 `TowerModelSupply.SupplyCore` 对每个非空的官方结果调一次，开关关着也照跑；只认两个官方家电名、每路径每会话打一条 trace，不改任何东西。
+拆分后新增的例外（核电站，同样不读总开关）：⑤ 加料入口（`NuclearFuelGate.FuelAddPatch`）；⑥ 页面换皮的三个补丁——放行 `AdmissionPrefix`、背包标记 `BagPostfix`、文案切换 `TextsPrefix`（`NuclearPageSkin.cs`；同文件的 `OpenPrefix` 只记当前页面是谁）；⑦ 储电补丁（`NuclearStorage.CapacityPostfix`）。它们进门先判「是不是核电站 / 是不是核电站页面」，只在核电站上才动手：启动前关掉开关时表不注入、场上没有有效的核电站，不会触发；局中关掉开关则本局内仍生效，重启后干净。**读档竞态前缀 `NuclearReactor.InitPrefix` 读总开关**（§2.4 P6）：开关关着时不补表，存档里已有的核电站与两座塔一样失去配置行（等同卸载）。
 
 同理，悬停 buff 行按裁定不判总开关（它是「已生效档位」的只读显示，见 §2.1「裁定与退化」）。
 
@@ -248,7 +247,7 @@ Spec：`docs/superpowers/specs/2026-12-07-nuclear-reactor-design.md`；决策记
   - `TowerCombatManager::TickDevices`（0x2910270，11-19 build）只读实证：计时器往上加、调 `FireDevice` 前不看目标；2026-12-03 起另直调 `TowerDeviceComponent::RerollAttackInterval()`、`PowerManager::ConsumeStoredPower(Single)`（static `GetPowerCostGroupRatio`）、`TowerDeviceComponent::RecordFireConsumption(Single,Single)`（支援塔的冷却与电费）
   - 光棱塔扩散的表现同步直调 `TowerDefenseShowManager::OnDeviceFired`、命中音直调 `TowerDefenseShowManager::PlayDeviceHitSfx`（§8 未登记，见 `PrismForward` / `PrismHitSound` 类头）
   - 失联模型自愈直调 `AgentModelManager::CreateFurnitureShow`（参数逐位考证见 `DefenseShared/DeviceModelHeal.cs` 类头，dump.cs 2026-10-23_26157732；§8 未登记）
-  - 核电站（gamekb `2026-12-05_27111138` 的 RVA；全部官方公开方法，不走 Harmony）：加料等价流程里的 `GeneratorFuelComponent::AddFuel(Int32, Int32, Int32, ItemSave)`（0x30ED940——槽里存的燃值就是这里递进去的辐射值）、`Furniture::BuildFuelItemSnapshot(ItemData)`（0x31599C0，静态）、`ItemManager::GetItemData(Int64)`（0x27A4C00）、`ItemManager::CostItem(Int64, Int64, Int32, Boolean)`（0x279A280）、`Furniture::NotifyFuelGeneratorFuelUpdated()`（0x316B5F0，加料成功与槽满两个分支都调）；拒绝提示弹窗 `Ac_PopText_AddPopText::SendAction(String)`（0x2A80030）；页面文案从核电站切回官方时调一次 `WebUI_FuelGenerator::InitLocalText()`（0x2EE46E0）；特效每 0.25 秒读 `PowerManager::GetGeneratorState(Int64)`（0x28417D0）与燃料组件 `HasFuel()`（0x30EDE10）
+  - 核电站（gamekb `2026-12-05_27111138` 的 RVA；全部官方公开方法，不走 Harmony）：加料等价流程里的 `GeneratorFuelComponent::AddFuel(Int32, Int32, Int32, ItemSave)`（0x30ED940——槽里存的燃值就是这里递进去的辐射值）、`Furniture::BuildFuelItemSnapshot(ItemData)`（0x31599C0，静态）、`ItemManager::GetItemData(Int64)`（0x27A4C00）、`ItemManager::CostItem(Int64, Int64, Int32, Boolean)`（0x279A280）、`Furniture::NotifyFuelGeneratorFuelUpdated()`（0x316B5F0，加料成功与槽满两个分支都调）；拒绝提示弹窗 `Ac_PopText_AddPopText::SendAction(String)`（0x2A80030）；页面文案从核电站切回官方时调一次 `WebUI_FuelGenerator::InitLocalText()`（0x2EE46E0）
 - **数据注入（非挂点）**：GlobalSetting「TowerZombieAttackDevice」.Params3（追加 BiteByAll 设备的 `僵尸:设备:1`，`DeviceBiteRule`）；GlobalSetting「TowerDeviceRepairHpPerUnit」.Params3（追加本 mod 设备，`DefenseShared/DeviceRepairRule`）。配方回退 `ConfigManager::FindTowerDeviceRecipe`（0x2FE9200）的 postfix 属囤鼠桃园，本仓不挂。
 - **配置表注入（非挂点，核电站）**：`Config_FurnitureElectrical` / `Config_Furniture` / `Config_Item` / `Config_ProductionList` 各一行 99008（`NuclearReactor.cs`，只加自己的行；访问器与字段见 moddeps.json）；`Config_DefenseLv` Lv4 的 `unlock_recipes` 判缺追加 99008、`Info_Local` 追加「\n新增：解锁 核电站」。核电站不登记进 `ModDevices`，不进上面两条 GlobalSetting 追加。
 - **计时器**：设备每 0.25 s 巡检一次；`RerollAttackInterval` 0x30CB2B0 = 配置间隔 × `RandomFloat(0.8, 1.2)` × (1 − 天赋)。详见 §2.2「官方计时器实证」与 `2026-12-03-defense-towers-design.md` §3。
@@ -257,24 +256,23 @@ Spec：`docs/superpowers/specs/2026-12-07-nuclear-reactor-design.md`；决策记
 
 见 `2026-12-03-defense-towers-design.md` §2.8；拆分后的实机结论待任务 12 回填。
 
-**核电站（2026-12-08）**
+**核电站（2026-12-08 实现；12-09 实机修复，模型换成作者的 3D 模型）**
 
-- **离线**：单测 116/116（含 `NuclearFuelMath` / `NuclearPageTexts` 21 项）；主工程 Release 编译 0 警告 0 错误；bundle 已重打（`redalert_nuclear_reactor`，1,310,429 字节，含特效材质 `Fx_NuclearGlow`）；套件 `modcompat_check.js` 对 gamekb `2026-12-05_27111138` 全绿（RED=0 WARN=0，7 个新挂点逐条 `[ok]`）。
-- **实机：待作者验证**。清单见 `2026-12-07-nuclear-reactor-design.md` §11 的 19 条（1 制作与安装、2 打开面板、3 加料、4 腐肉与柴油互不串门、5 发电与扣料、6 可用时长、7 开关机、8 自动开启、9 储电、10 天赋、11 存档读档、12 回归、13 同装、14 卸载、15 读档竞态、16 总开关关着读档、17 页面切换后官方发电机页面的首帧文案、18 关机带料拆除时腐肉是否丢失、19 同装储物直达时右键腐肉快速转移），另加该文 §12 留给实测的一条：腐肉进槽后放几个游戏日会不会变成基础肥料（关机带料拆除不退料已进 §11 第 18 条——静态分析：不退回，官方发电机同款）。根契约（§2.4 P5）的最终形态等实机回传后校正。
+- **离线**：单测 116/116（含 `NuclearFuelMath` / `NuclearPageTexts` 21 项）；主工程 Release 编译 0 警告 0 错误；bundle 已重打（`redalert_nuclear_reactor`，16,741,961 字节，内嵌进 dll 后 dll 约 26 MB）；套件 `modcompat_check.js` 对 gamekb `2026-12-05_27111138` 全绿（RED=0 WARN=0，7 个新挂点逐条 `[ok]`）。
+- **实机（2026-12-09，作者）**：已修作者反馈的两处——① 工作台配方跑到「防御设施」页签：`Config_ProductionList.NoteCategory` 6 → 5；② 安装后点不选：模型根只有 `BoxCollider`、全链在 0 号层，补齐根契约（§2.4 P5）后实机 trace 证实已能选中、打开页面、加料。模型：首版体素复刻被否，贴片、程序化建模也被否，最终换成作者的 3D 模型 + 专用材质 `EG/StudioLit`。**现行构建（12-09 晚重打）作者还没进游戏看过**：模型的实际观感（颜色、明暗、地面投影）与下面清单的其余条目都待验证。清单见 `2026-12-07-nuclear-reactor-design.md` §11 的 19 条（1 制作与安装、2 打开面板、3 加料、4 腐肉与柴油互不串门、5 发电与扣料、6 可用时长、7 开关机、8 自动开启、9 储电、10 天赋、11 存档读档、12 回归、13 同装、14 卸载、15 读档竞态、16 总开关关着读档、17 页面切换后官方发电机页面的首帧文案、18 关机带料拆除时腐肉是否丢失、19 同装储物直达时右键腐肉快速转移），另加该文 §12 留给实测的一条：腐肉进槽后放几个游戏日会不会变成基础肥料（关机带料拆除不退料已进 §11 第 18 条——静态分析：不退回，官方发电机同款）。根契约已按 12-09 实机回传校正（§2.4 P5）。
 - **要回传的 trace 行**（`BepInEx\RedAlertTowers_trace.txt`）：
 
 | trace 行 | 何时出现 |
 |---|---|
 | `[Nuclear] tables injected 99008 elec=99008 gen=1600 rate=160 cap=20000 slots=8 + defenseLv4 unlocked` | 五表注入成功，每会话一次 |
+| `[RA] patches mounted=<成功数> failed=<失败数>` | 启动时一条（补丁挂载的正向自证）；预期 `mounted=22 failed=0` |
 | `[Nuclear] add id=<家具实例> meat=<配置 ID> rad=<辐射值> slots=<已用>/<上限>` | 每次加料成功 |
-| `[Nuclear] reject id=<家具实例> item=<配置 ID> reason=not_meat`（或 `reason=full`） | 拒收：非腐肉 / 槽满 |
+| `[Nuclear] reject id=<家具实例> item=<配置 ID 或 ?> reason=not_meat`（或 `reason=full` / `no_component` / `no_item`） | 拒收：非腐肉 / 槽满；后两种属异常——家具上取不到燃料组件（「空壳」，此时 item 为 `?`）/ 取不到物品数据 |
 | `[Nuclear] page skin target=<家具实例> elec=99008` | 每次打开核电站页面一条 |
 | `[Nuclear] pre-init inject id=<实例>` | 只在读档竞态被前缀接住时出现 |
 | `[Nuclear] capacity +<容量> x<座数> (total=<全屋容量>)` | 座数变化时一条，稳态不刷（全拆之后再装回同座数会再打一次）；`total=` 是乘「储能大师」倍率之前的值 |
-| `[Nuclear] model supplied #<n> pos=… scale=…` | 前 3 次供货 |
+| `[Nuclear] model supplied #<n> pos=… scale=…` | 前 3 次供货；`scale=` 应为 (1.00, 1.00, 1.00)（模型按米建模，不再缩放） |
 | `[Nuclear] bundle loaded prefab=…` | 模型包加载成功 |
-| `[Nuclear] appliance <路径>: root=…; layer=…; scale=…; bounds=…; children=…` | 官方家电组件树取证，每个路径每会话一条——校正根契约的依据 |
-| `[Nuclear] collider center=… size=…` | 碰撞盒第一次落定 |
-| `[NuclearFx] init ok pos=… scale=…`、`[NuclearFx] bound id=<家具实例> on=<true 或 false>` | 辉光初始化成功；模型与家具对上（各每实例一次） |
+| `[Nuclear] contract: ShowState=ok ModelAnimator=ok(AnimatorPlayer=null) NavMeshObstacle=ok HeadBar/CenterPoint=ok` | 每会话一条：根契约补齐结果（出现 `fail:` 即缺件）；每次供货另有一条 `[Device] sweep: … on nuclear`，`layerFixed` 是改到 Furniture 层的节点数 |
 
-- **不该出现的行**：`patch 挂载失败 <补丁类名>`（`FuelAddPatch` / `InitPrefix` / `OpenPrefix` / `AdmissionPrefix` / `BagPostfix` / `TextsPrefix` / `CapacityPostfix` 任一）；带异常信息的 `[Nuclear] Inject:` / `pre-init:` / `fuel-add:` / `page open:` / `page admission:` / `page bag:` / `page texts:` / `capacity:` / `supply:` / `load:` / `reload:` / `bundle missing` / `LoadFromFile null` / `prefab missing in bundle` / `fx:` / `appliance trace:` / `collider trace:`、`ticker Nuclear:`、`[NuclearFx] FAIL 特效材质缺失` / `mat …` / `init:` / `update:` / `dispose:`。
+- **不该出现的行**：`patch 挂载失败 <补丁类名>`（`FuelAddPatch` / `InitPrefix` / `OpenPrefix` / `AdmissionPrefix` / `BagPostfix` / `TextsPrefix` / `CapacityPostfix` 任一）；带异常信息的 `[Nuclear] Inject:` / `pre-init:` / `fuel-add:` / `page open:` / `page admission:` / `page bag:` / `page texts:` / `capacity:` / `supply:` / `load:` / `reload:` / `bundle missing` / `LoadFromFile null` / `prefab missing in bundle` / `root:` / `add slots:`、带 `fail:` 的 `[Nuclear] contract:`、`ticker Nuclear:`、`[Nuclear] sentinel: …`（表哨兵读取异常＝核电站不武装，每会话只打一条）、行尾为 `defenseLv4 row missing` 的 `[Nuclear] tables injected`（五表已注入但防线 Lv4 那一行不存在）。
