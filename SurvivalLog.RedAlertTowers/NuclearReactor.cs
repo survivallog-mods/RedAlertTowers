@@ -263,7 +263,7 @@ internal static class NuclearReactor
         r.perfect_rate = 0f;
         r.discovery_exp = 150;
         r.InCodex = true;
-        r.NoteCategory = 6;
+        r.NoteCategory = 5;   // 工作台页签：5=电力能源（6=防御设施）
         r.defense_exp = 40;
     }
 
