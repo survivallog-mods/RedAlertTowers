@@ -64,7 +64,8 @@ Shader "EG/StudioLit"
 
             fixed4 frag (v2f i) : SV_Target
             {
-                float3 N = normalize(i.nrm);
+                float nLenSq = dot(i.nrm, i.nrm);
+                float3 N = nLenSq > 1e-12 ? i.nrm * rsqrt(nLenSq) : float3(0.0, 1.0, 0.0);
                 // 网格没有切线：切线架由屏幕空间导数现算（镜像过的 UV 岛也成立）
                 float3 dp1 = ddx(i.wp), dp2 = ddy(i.wp);
                 float2 duv1 = ddx(i.uv), duv2 = ddy(i.uv);
@@ -72,11 +73,18 @@ Shader "EG/StudioLit"
                 float3 dp1perp = cross(N, dp1);
                 float3 T = dp2perp * duv1.x + dp1perp * duv2.x;
                 float3 B = dp2perp * duv1.y + dp1perp * duv2.y;
-                float invmax = rsqrt(max(dot(T, T), dot(B, B)));
-                half3 tn = UnpackNormal(tex2D(_BumpMap, i.uv));
-                tn.xy *= _BumpScale;
-                tn.z = sqrt(saturate(1.0 - dot(tn.xy, tn.xy)));
-                float3 n = normalize((T * tn.x + B * tn.y) * invmax + N * tn.z);
+                float maxTB = max(dot(T, T), dot(B, B));
+                float3 n = N;
+                if (maxTB > 1e-12)
+                {
+                    float invmax = rsqrt(maxTB);
+                    half3 tn = UnpackNormal(tex2D(_BumpMap, i.uv));
+                    tn.xy *= _BumpScale;
+                    tn.z = sqrt(saturate(1.0 - dot(tn.xy, tn.xy)));
+                    float3 perturbed = (T * tn.x + B * tn.y) * invmax + N * tn.z;
+                    float pLenSq = dot(perturbed, perturbed);
+                    if (pLenSq > 1e-12) n = perturbed * rsqrt(pLenSq);
+                }
 
                 // 场景亮度：取场景环境光在"朝上"方向的强度，设有下限（夜里变暗但不至于全黑）
                 half3 shUp = ShadeSH9(half4(0.0h, 1.0h, 0.0h, 1.0h));
@@ -98,13 +106,18 @@ Shader "EG/StudioLit"
                 float3 col = diffCol * (amb + _KeyLight.rgb * key * f * lerp(1.0, 0.45, metal));
 
                 // 金属高光：Blinn-Phong，粗糙度决定高光大小
-                float3 v = normalize(_WorldSpaceCameraPos - i.wp);
-                float3 h = normalize(keyDir + v);
+                float3 viewVec = _WorldSpaceCameraPos - i.wp;
+                float vLenSq = dot(viewVec, viewVec);
+                float3 v = vLenSq > 1e-12 ? viewVec * rsqrt(vLenSq) : float3(0.0, 1.0, 0.0);
+                float3 hVec = keyDir + v;
+                float hLenSq = dot(hVec, hVec);
+                float3 h = hLenSq > 1e-12 ? hVec * rsqrt(hLenSq) : keyDir;
                 float shin = lerp(120.0, 10.0, mk.g);
-                float spec = pow(saturate(dot(n, h)), shin) * metal * 1.6;
+                float ndh = saturate(dot(n, h));
+                float spec = ndh > 1e-4 ? pow(ndh, shin) * metal * 1.6 : 0.0;
                 col += _KeyLight.rgb * spec * f;
 
-                return fixed4(col, c.a);
+                return fixed4(saturate(col), c.a);
             }
             ENDCG
         }

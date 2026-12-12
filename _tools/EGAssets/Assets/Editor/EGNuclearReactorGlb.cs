@@ -23,7 +23,7 @@ namespace EGAssets
         {
             { "basecolor.jpg", Tuple.Create(false, false, 4096) },
             { "normal.jpg", Tuple.Create(true, false, 1024) },
-            { "mask.jpg", Tuple.Create(false, true, 1024) },           // R = 金属度、G = 粗糙度
+            { "mask.jpg", Tuple.Create(false, true, 512) },            // R = 金属度、G = 粗糙度
         };
 
         internal static Mesh LoadMesh(string path)
@@ -39,12 +39,13 @@ namespace EGAssets
                 for (var v = 0; v < nv; v++)
                 {
                     pos[v] = new Vector3(r.ReadSingle(), r.ReadSingle(), r.ReadSingle());
-                    nrm[v] = new Vector3(r.ReadSingle(), r.ReadSingle(), r.ReadSingle());
+                    var nr = new Vector3(r.ReadSingle(), r.ReadSingle(), r.ReadSingle());
+                    nrm[v] = nr.sqrMagnitude < 1e-8f ? Vector3.up : nr;
                     uv[v] = new Vector2(r.ReadSingle(), r.ReadSingle());
                 }
                 var idx = new int[ni];
                 for (var i = 0; i < ni; i++) idx[i] = (int)r.ReadUInt32();
-                var mesh = new Mesh { name = PrefabName, indexFormat = IndexFormat.UInt32 };
+                var mesh = new Mesh { name = PrefabName, indexFormat = nv > 65535 ? IndexFormat.UInt32 : IndexFormat.UInt16 };
                 mesh.SetVertices(pos);
                 mesh.SetNormals(nrm);
                 mesh.SetUVs(0, uv);
@@ -67,7 +68,8 @@ namespace EGAssets
 
             var meshPath = Dir + "/" + PrefabName + ".asset";
             AssetDatabase.DeleteAsset(meshPath);
-            AssetDatabase.CreateAsset(LoadMesh(bin), meshPath);
+            var builtMesh = LoadMesh(bin);
+            AssetDatabase.CreateAsset(builtMesh, meshPath);
             var matPath = Dir + "/NR_Glb.mat";
             AssetDatabase.DeleteAsset(matPath);
             var shader = Shader.Find("EG/StudioLit");
@@ -96,7 +98,7 @@ namespace EGAssets
 
             var outFull = Path.GetFullPath("BundleOutput");
             Directory.CreateDirectory(outFull);
-            var manifest = BuildPipeline.BuildAssetBundles(outFull, BuildAssetBundleOptions.ChunkBasedCompression, BuildTarget.StandaloneWindows64);
+            var manifest = BuildPipeline.BuildAssetBundles(outFull, BuildAssetBundleOptions.None, BuildTarget.StandaloneWindows64);
             if (manifest == null) throw new Exception("BuildAssetBundles 失败");
             var bundlePath = Path.Combine(outFull, BundleName);
             if (!File.Exists(bundlePath)) throw new Exception("bundle 未生成: " + bundlePath);
@@ -115,7 +117,17 @@ namespace EGAssets
             ti.textureType = isNormal ? TextureImporterType.NormalMap : TextureImporterType.Default;
             ti.sRGBTexture = !(isNormal || linear);
             ti.maxTextureSize = maxSize;
-            ti.textureCompression = maxSize >= 4096 ? TextureImporterCompression.Compressed : TextureImporterCompression.CompressedHQ;
+            if (isNormal)
+            {
+                ti.textureCompression = TextureImporterCompression.CompressedHQ;
+                ti.crunchedCompression = false;
+            }
+            else
+            {
+                ti.textureCompression = TextureImporterCompression.Compressed;
+                ti.crunchedCompression = true;
+                ti.compressionQuality = 85;
+            }
             ti.wrapMode = TextureWrapMode.Repeat;
             var settings = new TextureImporterSettings();
             ti.ReadTextureSettings(settings);
@@ -159,7 +171,7 @@ namespace EGAssets
                 var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(PrefabPath);
                 if (prefab == null) throw new Exception("prefab 缺失，先 BuildBundle");
                 Shot(prefab, 0f, GamePitch, true, Path.Combine(dir, "view_game.png"));
-                Shot(prefab, 0f, GamePitch, false, Path.Combine(dir, "view_icon.png"));      // 图标源图：游戏角度、不带参照物
+                Shot(prefab, 0f, GamePitch, false, Path.Combine(dir, "view_icon.png"), withGround: false); // 图标源图：游戏角度、无地面、无参照物
                 Shot(prefab, -40f, GamePitch, false, Path.Combine(dir, "view_left40.png"));
                 Shot(prefab, 40f, GamePitch, false, Path.Combine(dir, "view_right40.png"));
                 Shot(prefab, 30f, 62f, false, Path.Combine(dir, "view_top.png"));
@@ -168,7 +180,7 @@ namespace EGAssets
         }
 
         /// <summary>yaw = 模型绕竖轴的偏转（等于从另一个方位看它），pitch = 相机俯角。</summary>
-        private static void Shot(GameObject prefab, float yaw, float pitch, bool withHuman, string outFile)
+        private static void Shot(GameObject prefab, float yaw, float pitch, bool withHuman, string outFile, bool withGround = true)
         {
             EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
             RenderSettings.ambientMode = AmbientMode.Trilight;
@@ -179,13 +191,17 @@ namespace EGAssets
             var lit = Shader.Find("Universal Render Pipeline/Lit");
             if (lit == null) throw new Exception("URP Lit shader 缺失");
 
-            var ground = GameObject.CreatePrimitive(PrimitiveType.Plane);
-            UnityEngine.Object.DestroyImmediate(ground.GetComponent<Collider>());
-            ground.transform.localScale = Vector3.one * 0.6f;
-            var gm = new Material(lit) { name = "ground" };
-            gm.SetColor("_BaseColor", new Color(0.30f, 0.31f, 0.33f));
-            gm.SetFloat("_Smoothness", 0.25f);
-            ground.GetComponent<MeshRenderer>().sharedMaterial = gm;
+            GameObject ground = null;
+            if (withGround)
+            {
+                ground = GameObject.CreatePrimitive(PrimitiveType.Plane);
+                UnityEngine.Object.DestroyImmediate(ground.GetComponent<Collider>());
+                ground.transform.localScale = Vector3.one * 0.6f;
+                var gm = new Material(lit) { name = "ground" };
+                gm.SetColor("_BaseColor", new Color(0.30f, 0.31f, 0.33f));
+                gm.SetFloat("_Smoothness", 0.25f);
+                ground.GetComponent<MeshRenderer>().sharedMaterial = gm;
+            }
 
             var sun = new GameObject("Sun").AddComponent<Light>();            // 只照地面和参照物：模型材质自带光照、不投影
             sun.type = LightType.Directional;
@@ -220,7 +236,7 @@ namespace EGAssets
             var has = false;
             foreach (var r in UnityEngine.Object.FindObjectsByType<Renderer>(FindObjectsSortMode.None))
             {
-                if (r.gameObject == ground) continue;
+                if (ground != null && r.gameObject == ground) continue;
                 if (has) b.Encapsulate(r.bounds);
                 else { b = r.bounds; has = true; }
             }

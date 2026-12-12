@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using UnityEditor;
@@ -13,6 +14,14 @@ namespace EGAssets
         private const string Dir = "Assets/TeslaCoilBundle";
         private const string BundleName = "endlessguard_tesla";
         private const string OutDir = "BundleOutput";
+        private static readonly HashSet<string> UsedTextures = new HashSet<string>
+        {
+            "07___Default_1001_albedo.jpg",
+            "07___Default_1001_normal.png",
+            "07___Default_1001_AO.jpg",
+            "07___Default_1002_albedo.jpg",
+            "07___Default_1002_AO.jpg",
+        };
 
         internal static void Build()
         {
@@ -36,6 +45,13 @@ namespace EGAssets
             var bandShader = Shader.Find("EG/BoltAlpha");
             if (bandShader == null) throw new System.Exception("特效 shader 缺失: EG/BoltAlpha");
             var fxBlue = FXMat("Fx_BoltBlue", bandShader, new Color(0.22f, 0.34f, 1.00f, 0.95f), 0f);
+
+            var mi = AssetImporter.GetAtPath(Ext + "/model.dae") as ModelImporter;
+            if (mi != null && mi.meshCompression != ModelImporterMeshCompression.Medium)
+            {
+                mi.meshCompression = ModelImporterMeshCompression.Medium;
+                mi.SaveAndReimport();
+            }
 
             var dae = AssetDatabase.LoadAssetAtPath<GameObject>(Ext + "/model.dae");
             if (dae == null) throw new System.Exception("DAE 未导入: " + Ext + "/model.dae");
@@ -63,6 +79,8 @@ namespace EGAssets
             var ballPath = Dir + "/TeslaBallCover.asset";
             AssetDatabase.DeleteAsset(ballPath);
             AssetDatabase.CreateAsset(ballMesh, ballPath);
+            MeshUtility.SetMeshCompression(ballMesh, ModelImporterMeshCompression.Medium);
+            EditorUtility.SetDirty(ballMesh);
             var ball = new GameObject("BallCover");
             ball.transform.SetParent(root.transform, false);
             ball.transform.localPosition = new Vector3(0f, 3.66f, 0f);
@@ -78,7 +96,12 @@ namespace EGAssets
 
             MarkBundle(Ext + "/model.dae");
             foreach (var f in Directory.GetFiles(Ext + "/textures", "*", SearchOption.TopDirectoryOnly))
-                if (!f.EndsWith(".meta")) MarkBundle(f.Replace('\\', '/'));
+            {
+                if (f.EndsWith(".meta")) continue;
+                var assetPath = f.Replace('\\', '/');
+                if (UsedTextures.Contains(Path.GetFileName(f))) MarkBundle(assetPath);
+                else ClearBundle(assetPath);
+            }
             MarkBundle(Dir + "/TeslaBallCover.asset");
             MarkBundle(Dir + "/EXT_Red.mat");
             MarkBundle(Dir + "/EXT_Metal.mat");
@@ -93,7 +116,7 @@ namespace EGAssets
             var outFull = Path.GetFullPath(OutDir);
             Directory.CreateDirectory(outFull);
             var manifest = BuildPipeline.BuildAssetBundles(outFull,
-                BuildAssetBundleOptions.ChunkBasedCompression, BuildTarget.StandaloneWindows64);
+                BuildAssetBundleOptions.None, BuildTarget.StandaloneWindows64);
             if (manifest == null) throw new System.Exception("BuildAssetBundles 失败");
 
             var bundlePath = Path.Combine(outFull, BundleName);
@@ -108,7 +131,7 @@ namespace EGAssets
             var dir = new DirectoryInfo(Ext + "/textures");
             foreach (var f in dir.GetFiles("*", SearchOption.TopDirectoryOnly))
             {
-                if (f.Extension == ".meta") continue;
+                if (f.Extension == ".meta" || !UsedTextures.Contains(f.Name)) continue;
                 var path = Ext + "/textures/" + f.Name;
                 var ti = AssetImporter.GetAtPath(path) as TextureImporter;
                 if (ti == null) continue;
@@ -117,8 +140,9 @@ namespace EGAssets
                 ti.sRGBTexture = !isNormal;
                 var isAlbedo = f.Name.Contains("albedo");
                 ti.maxTextureSize = isAlbedo || isNormal ? 1024 : 512;
-                ti.textureCompression = isAlbedo
-                    ? TextureImporterCompression.CompressedHQ : TextureImporterCompression.Compressed;
+                ti.textureCompression = TextureImporterCompression.Compressed;
+                ti.crunchedCompression = !isNormal;
+                if (!isNormal) ti.compressionQuality = 85;
                 ti.wrapMode = TextureWrapMode.Clamp;
                 ti.SaveAndReimport();
             }
@@ -168,6 +192,14 @@ namespace EGAssets
                 return;
             }
             ai.assetBundleName = BundleName;
+            ai.SaveAndReimport();
+        }
+
+        private static void ClearBundle(string path)
+        {
+            var ai = AssetImporter.GetAtPath(path);
+            if (ai == null || string.IsNullOrEmpty(ai.assetBundleName)) return;
+            ai.assetBundleName = "";
             ai.SaveAndReimport();
         }
 

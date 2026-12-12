@@ -24,7 +24,7 @@ from PIL import Image
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(HERE, 'EGAssets', 'Assets', 'NuclearReactorExternal', 'glb')
-YAW = -45.0                     # 度：模型绕竖轴的偏转
+YAW = 0.0                       # 度：模型绕竖轴的偏转
 TARGET = 3.0                    # 米：占地（旋转后包围盒的 X/Z 较大者）
 
 CT = {5120: 'i1', 5121: 'u1', 5122: '<i2', 5123: '<u2', 5125: '<u4', 5126: '<f4'}

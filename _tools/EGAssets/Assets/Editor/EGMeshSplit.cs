@@ -46,17 +46,27 @@ namespace EGAssets
             private readonly List<Vector3> _n = new List<Vector3>();
             private readonly List<Vector4> _t = new List<Vector4>();
             private readonly List<Vector2> _u = new List<Vector2>();
-            private int _tris;
+            private readonly Dictionary<int, int> _map = new Dictionary<int, int>();
+            private readonly List<int> _idx = new List<int>();
 
             internal Builder(string name) { _name = name; }
 
             internal void Add(Vector3 a, Vector3 b, Vector3 c, int ia, int ib, int ic,
                 bool hasN, bool hasT, bool hasU, Vector3[] norms, Vector4[] tans, Vector2[] uvs, Matrix4x4 normalMat, Matrix4x4 toRoot)
             {
-                _v.Add(a); _v.Add(b); _v.Add(c);
-                _tris++;
-                foreach (var k in new[] { ia, ib, ic })
+                AddVert(ia, a, hasN, hasT, hasU, norms, tans, uvs, normalMat, toRoot);
+                AddVert(ib, b, hasN, hasT, hasU, norms, tans, uvs, normalMat, toRoot);
+                AddVert(ic, c, hasN, hasT, hasU, norms, tans, uvs, normalMat, toRoot);
+            }
+
+            private void AddVert(int k, Vector3 p,
+                bool hasN, bool hasT, bool hasU, Vector3[] norms, Vector4[] tans, Vector2[] uvs, Matrix4x4 normalMat, Matrix4x4 toRoot)
+            {
+                if (!_map.TryGetValue(k, out var idx))
                 {
+                    idx = _v.Count;
+                    _map[k] = idx;
+                    _v.Add(p);
                     _n.Add(hasN ? normalMat.MultiplyVector(norms[k]).normalized : Vector3.up);
                     if (hasT)
                     {
@@ -67,18 +77,18 @@ namespace EGAssets
                     else _t.Add(new Vector4(1f, 0f, 0f, 1f));
                     _u.Add(hasU ? uvs[k] : Vector2.zero);
                 }
+                _idx.Add(idx);
             }
 
             internal Mesh Finish()
             {
                 var m = new Mesh { name = _name };
+                if (_v.Count > 65535) m.indexFormat = UnityEngine.Rendering.IndexFormat.UInt32;
                 m.SetVertices(_v);
                 m.SetNormals(_n);
                 m.SetTangents(_t);
                 m.SetUVs(0, _u);
-                var idx = new int[_v.Count];
-                for (var i = 0; i < idx.Length; i++) idx[i] = i;
-                m.SetTriangles(idx, 0);
+                m.SetTriangles(_idx, 0);
                 m.RecalculateBounds();
                 return m;
             }

@@ -106,7 +106,7 @@ namespace EGAssets
             Object.DestroyImmediate(root);
             AssetDatabase.SaveAssets();
 
-            MarkBundle(Ext + "/model.dae");
+            ClearBundle(Ext + "/model.dae");
             foreach (var f in Directory.GetFiles(Ext + "/textures", "*", SearchOption.TopDirectoryOnly))
                 if (!f.EndsWith(".meta")) MarkBundle(f.Replace('\\', '/'));
             foreach (var m in new[] { "Body", "HeadLower", "MirrorFrame", "PillarGlass", "MirrorGlass" }) MarkBundle(Dir + "/" + m + ".asset");
@@ -116,7 +116,7 @@ namespace EGAssets
             var outFull = Path.GetFullPath(OutDir);
             Directory.CreateDirectory(outFull);
             var manifest = BuildPipeline.BuildAssetBundles(outFull,
-                BuildAssetBundleOptions.ChunkBasedCompression, BuildTarget.StandaloneWindows64);
+                BuildAssetBundleOptions.None, BuildTarget.StandaloneWindows64);
             if (manifest == null) throw new Exception("BuildAssetBundles 失败");
 
             var bundlePath = Path.Combine(outFull, BundleName);
@@ -144,6 +144,8 @@ namespace EGAssets
                 var path = Dir + "/" + meshes[i].name + ".asset";
                 AssetDatabase.DeleteAsset(path);
                 AssetDatabase.CreateAsset(meshes[i], path);
+                MeshUtility.SetMeshCompression(meshes[i], ModelImporterMeshCompression.Medium);
+                EditorUtility.SetDirty(meshes[i]);
                 var go = new GameObject(meshes[i].name);
                 go.transform.SetParent(root.transform, false);
                 go.AddComponent<MeshFilter>().sharedMesh = meshes[i];
@@ -177,11 +179,14 @@ namespace EGAssets
                 var ti = AssetImporter.GetAtPath(path) as TextureImporter;
                 if (ti == null) continue;
                 var isNormal = f.Name.Contains("normal");
+                var isGlass = f.Name.Contains("1003");
+                var isAlbedo = f.Name.Contains("albedo") && !isGlass;
                 ti.textureType = isNormal ? TextureImporterType.NormalMap : TextureImporterType.Default;
                 ti.sRGBTexture = !isNormal;
-                var isAlbedo = f.Name.Contains("albedo");
                 ti.maxTextureSize = isAlbedo || isNormal ? 1024 : 512;
-                ti.textureCompression = isAlbedo ? TextureImporterCompression.CompressedHQ : TextureImporterCompression.Compressed;
+                ti.textureCompression = TextureImporterCompression.Compressed;
+                ti.crunchedCompression = !isNormal;
+                if (!isNormal) ti.compressionQuality = 85;
                 ti.wrapMode = TextureWrapMode.Clamp;
                 ti.SaveAndReimport();
             }
@@ -228,6 +233,14 @@ namespace EGAssets
                 return;
             }
             ai.assetBundleName = BundleName;
+            ai.SaveAndReimport();
+        }
+
+        private static void ClearBundle(string path)
+        {
+            var ai = AssetImporter.GetAtPath(path);
+            if (ai == null || string.IsNullOrEmpty(ai.assetBundleName)) return;
+            ai.assetBundleName = "";
             ai.SaveAndReimport();
         }
 
