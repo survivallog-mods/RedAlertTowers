@@ -6,7 +6,7 @@ using SurvivalLog.ModShared;
 
 namespace SurvivalLog.RedAlertTowers;
 
-/// <summary>核电站「99008」：五表内存注入 + 防线 Lv4 解锁登记 + 读档竞态前缀兜底（结构同磁暴线圈 / 光棱塔，
+/// <summary>核电站「99008」：五表内存注入 + 制造 Lv5 解锁登记 + 读档竞态前缀兜底（结构同磁暴线圈 / 光棱塔，
 /// 数值取自 NuclearFuelMath）。登记为官方「发电机」类型（ElectricalType 3）的家电，带一行自己的电气配置，发电、扣料、
 /// 存档全走官方供电系统。不登记进 ModDevices（塔设备登记表），Def 只借 ModDevices.EnsureIcon 落图标；模型走 bundle prefab
 ///（NuclearReactorModel 供应），全绿当拍即武装。</summary>
@@ -15,11 +15,17 @@ internal static class NuclearReactor
     internal const int Id = NuclearFuelMath.Id;
     internal static readonly ModDevices.Def Def = new ModDevices.Def(Id, "ra_nuclear_reactor.png");
 
-    /// <summary>配方材料：核心芯片 9009×2 + 集成电路 20371×10 + 电线 20372×12 + 钢化玻璃 20312×8 + 碳纤维板 20378×4。</summary>
-    internal static readonly int[] Materials = { 9009, 9009, 20371, 20371, 20371, 20371, 20371, 20371, 20371, 20371, 20371, 20371, 20372, 20372, 20372, 20372, 20372, 20372, 20372, 20372, 20372, 20372, 20372, 20372, 20312, 20312, 20312, 20312, 20312, 20312, 20312, 20312, 20378, 20378, 20378, 20378 };
+    /// <summary>配方材料：核心芯片 9009×3 + 集成电路 20371×12 + 电线 20372×6 + 钢化玻璃 20312×6（共 27 件、42 格）。</summary>
+    internal static readonly int[] Materials =
+    {
+        9009, 9009, 9009,
+        20371, 20371, 20371, 20371, 20371, 20371, 20371, 20371, 20371, 20371, 20371, 20371,
+        20372, 20372, 20372, 20372, 20372, 20372,
+        20312, 20312, 20312, 20312, 20312, 20312
+    };
 
-    private const int DefenseLvKey = 4;
-    private const string Lv4AppendText = "\\n新增：解锁 核电站";
+    private const int ProductionLvKey = 5;
+    private const string Lv5AppendText = "\\n新增：解锁 核电站";
     private const int UnpackAction = 100026004;
     private const string IconTex = "Assets/RuntimeAssets/Texture/Material/UI_Item_Icon_Mat_M_muban";
     private const string IconWebMat = "../../Res/Material/UI_Item_Icon_Mat_M_muban.png";
@@ -49,7 +55,7 @@ internal static class NuclearReactor
         var cm = BagTable.Cm();
         if (cm == null) return false;
         if (cm._Config_FurnitureElectrical_Dict == null || cm._Config_Furniture_Dict == null || cm._Config_Item_Dict == null
-            || cm._Config_ProductionList_Dict == null || cm._Config_DefenseLv_Dict == null) return false;
+            || cm._Config_ProductionList_Dict == null || cm._Config_ProductionLv_Dict == null) return false;
 
         _iconWeb = ModDevices.EnsureIcon(Def);
 
@@ -68,10 +74,12 @@ internal static class NuclearReactor
     {
         try
         {
-            var lv4 = cm._Config_DefenseLv_Dict.TryGetValue(DefenseLvKey, out var row) ? row : null;
+            var rec = cm._Config_ProductionList_Dict.TryGetValue(Id, out var r) ? r : null;
+            var lv5 = cm._Config_ProductionLv_Dict.TryGetValue(ProductionLvKey, out var row) ? row : null;
             return cm._Config_FurnitureElectrical_Dict.ContainsKey(Id) && cm._Config_Furniture_Dict.ContainsKey(Id)
-                   && cm._Config_Item_Dict.ContainsKey(Id) && cm._Config_ProductionList_Dict.ContainsKey(Id)
-                   && lv4 != null && Contains(lv4.unlock_recipes, Id);
+                   && cm._Config_Item_Dict.ContainsKey(Id)
+                   && rec != null && rec.show_level == ProductionLvKey && rec.craft_level == ProductionLvKey
+                   && lv5 != null && !string.IsNullOrEmpty(lv5.Info_Local) && lv5.Info_Local.Contains("新增：解锁 核电站");
         }
         catch (Exception e)
         {
@@ -93,9 +101,9 @@ internal static class NuclearReactor
             InjectFurniture(cm._Config_Furniture_Dict);
             InjectItem(cm._Config_Item_Dict);
             InjectRecipe(cm._Config_ProductionList_Dict);
-            var lv4 = UnlockDefenseLv4(cm._Config_DefenseLv_Dict);
+            var lv5 = AppendProductionLv5Text(cm._Config_ProductionLv_Dict);
             RedAlertTowersPlugin.Trace($"[Nuclear] tables injected {Id} elec={Id} gen={NuclearFuelMath.BasePowerPerTick} rate={NuclearFuelMath.FuelRatePerTick} cap={NuclearFuelMath.Capacity} slots={NuclearFuelMath.FuelSlots}"
-                                       + (lv4 ? " + defenseLv4 unlocked" : " defenseLv4 row missing"));
+                                       + (lv5 ? " + productionLv5 unlocked" : " productionLv5 row missing"));
         }
         catch (Exception e) { RedAlertTowersPlugin.Trace("[Nuclear] Inject: " + e.GetType().Name + ": " + e.Message); }
     }
@@ -257,8 +265,8 @@ internal static class NuclearReactor
         r.Level = 1;
         r.DiscountRate = 1f;
         r.LifeMin = 150;
-        r.show_level = 0;
-        r.craft_level = 0;
+        r.show_level = ProductionLvKey;
+        r.craft_level = ProductionLvKey;
         r.perfect_item_id = L();
         r.perfect_rate = 0f;
         r.discovery_exp = 150;
@@ -267,14 +275,12 @@ internal static class NuclearReactor
         r.defense_exp = 40;
     }
 
-    private static bool UnlockDefenseLv4(Il2CppSystem.Collections.Generic.Dictionary<int, GameCore.HotUpdate.Config_DefenseLv> dl)
+    private static bool AppendProductionLv5Text(Il2CppSystem.Collections.Generic.Dictionary<int, GameCore.HotUpdate.Config_ProductionLv> plv)
     {
-        if (!dl.TryGetValue(DefenseLvKey, out var lv4) || lv4 == null) return false;
-        if (lv4.unlock_recipes == null) lv4.unlock_recipes = L();
-        if (!Contains(lv4.unlock_recipes, Id)) lv4.unlock_recipes.Add(Id);
-        var info = lv4.Info_Local;
-        if (string.IsNullOrEmpty(info)) info = "工事技师";
-        if (!info.Contains("新增：解锁 核电站")) lv4.Info_Local = info + Lv4AppendText;
+        if (!plv.TryGetValue(ProductionLvKey, out var lv5) || lv5 == null) return false;
+        var info = lv5.Info_Local;
+        if (string.IsNullOrEmpty(info)) info = "工匠大师";
+        if (!info.Contains("新增：解锁 核电站")) lv5.Info_Local = info + Lv5AppendText;
         return true;
     }
 
@@ -283,13 +289,6 @@ internal static class NuclearReactor
         var l = new Il2CppSystem.Collections.Generic.List<int>();
         foreach (var x in v) l.Add(x);
         return l;
-    }
-
-    private static bool Contains(Il2CppSystem.Collections.Generic.List<int> list, int v)
-    {
-        if (list == null) return false;
-        for (var i = 0; i < list.Count; i++) if (list[i] == v) return true;
-        return false;
     }
 
     /// <summary>读档竞态兜底：核电站初始化前缀——表未就位就同步补表，官方初始化照常建燃料组件、取模型；非核电站只多一次整数比较；补表出异常只落 trace，任何情况下都放行官方初始化。
