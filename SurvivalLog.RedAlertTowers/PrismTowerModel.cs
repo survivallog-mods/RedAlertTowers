@@ -28,7 +28,7 @@ internal static class PrismTowerModel
 
     private static AssetBundle _bundle;
     private static Texture2D _albedo1, _normal1, _ao1, _albedo2, _normal2, _ao2, _albedo3;
-    private static Material _urpLit;
+    private static Material _urpLit, _sharedBodyMat, _sharedMetalMat, _sharedGlassMat;
     private static bool _loaded, _armed, _loadTraced, _matTraced;
     private static int _spawned;
 
@@ -139,6 +139,9 @@ internal static class PrismTowerModel
 
     private static void LoadAssets()
     {
+        _sharedBodyMat = null;
+        _sharedMetalMat = null;
+        _sharedGlassMat = null;
         var names = _bundle.GetAllAssetNames();
         for (var i = 0; i < names.Length; i++)
         {
@@ -168,7 +171,13 @@ internal static class PrismTowerModel
     {
         try
         {
-            if (_urpLit == null || force) _urpLit = TeslaCoilModel.FindLit();
+            if (_urpLit == null || force)
+            {
+                _urpLit = TeslaCoilModel.FindLit();
+                _sharedBodyMat = null;
+                _sharedMetalMat = null;
+                _sharedGlassMat = null;
+            }
             if (_urpLit == null)
             {
                 if (!_matTraced)
@@ -184,37 +193,50 @@ internal static class PrismTowerModel
                 var r = rs[i];
                 var n = r.gameObject.name;
                 var isGlass = n == "PillarGlass" || n == "MirrorGlass";
-                var m = new Material(_urpLit) { name = "Prism_" + n };
+                Material m;
                 if (isGlass)
                 {
-                    if (_albedo3 != null) m.SetTexture("_BaseMap", _albedo3);
-                    m.SetColor("_BaseColor", new Color(1f, 1f, 1f, 0.55f));
-                    m.SetFloat("_Metallic", 0.20f);
-                    m.SetFloat("_Smoothness", 0.85f);
-                    m.SetFloat("_Surface", 1f);
-                    m.SetFloat("_ZWrite", 0f);
-                    m.renderQueue = (int)UnityEngine.Rendering.RenderQueue.Transparent;
+                    m = _sharedGlassMat;
+                    if (m == null)
+                    {
+                        m = new Material(_urpLit) { name = "Prism_Glass" };
+                        if (_albedo3 != null) m.SetTexture("_BaseMap", _albedo3);
+                        m.SetColor("_BaseColor", new Color(1f, 1f, 1f, 0.55f));
+                        m.SetFloat("_Metallic", 0.20f);
+                        m.SetFloat("_Smoothness", 0.85f);
+                        m.SetFloat("_Surface", 1f);
+                        m.SetFloat("_ZWrite", 0f);
+                        m.renderQueue = (int)UnityEngine.Rendering.RenderQueue.Transparent;
+                        _sharedGlassMat = m;
+                    }
                 }
                 else
                 {
                     var isBody = n == "Body";
-                    var albedo = isBody ? _albedo1 : _albedo2;
-                    var normal = isBody ? _normal1 : _normal2;
-                    var ao = isBody ? _ao1 : _ao2;
-                    if (albedo != null) m.SetTexture("_BaseMap", albedo);
-                    if (normal != null)
+                    m = isBody ? _sharedBodyMat : _sharedMetalMat;
+                    if (m == null)
                     {
-                        m.SetTexture("_BumpMap", normal);
-                        m.EnableKeyword("_NORMALMAP");
+                        m = new Material(_urpLit) { name = isBody ? "Prism_Body" : "Prism_Metal" };
+                        var albedo = isBody ? _albedo1 : _albedo2;
+                        var normal = isBody ? _normal1 : _normal2;
+                        var ao = isBody ? _ao1 : _ao2;
+                        if (albedo != null) m.SetTexture("_BaseMap", albedo);
+                        if (normal != null)
+                        {
+                            m.SetTexture("_BumpMap", normal);
+                            m.EnableKeyword("_NORMALMAP");
+                        }
+                        if (ao != null)
+                        {
+                            m.SetTexture("_OcclusionMap", ao);
+                            m.EnableKeyword("_OCCLUSIONMAP");
+                        }
+                        m.SetColor("_BaseColor", isBody ? new Color(1.55f, 1.40f, 1.40f) : new Color(1.08f, 1.08f, 1.08f));
+                        m.SetFloat("_Metallic", isBody ? 0.10f : 0.70f);
+                        m.SetFloat("_Smoothness", isBody ? 0.45f : 0.74f);
+                        if (isBody) _sharedBodyMat = m;
+                        else _sharedMetalMat = m;
                     }
-                    if (ao != null)
-                    {
-                        m.SetTexture("_OcclusionMap", ao);
-                        m.EnableKeyword("_OCCLUSIONMAP");
-                    }
-                    m.SetColor("_BaseColor", isBody ? new Color(1.55f, 1.40f, 1.40f) : new Color(1.08f, 1.08f, 1.08f));
-                    m.SetFloat("_Metallic", isBody ? 0.10f : 0.70f);
-                    m.SetFloat("_Smoothness", isBody ? 0.45f : 0.74f);
                 }
                 r.sharedMaterial = m;
             }

@@ -6,6 +6,13 @@ namespace SurvivalLog.ModShared
     /// <summary>特效用的基础网格（不依赖贴图）：圆盘/球/圆柱。与 TeslaFxGeo 同为 mod 运行时与离线自测共用源码。</summary>
     public static class TeslaFxMeshes
     {
+        private static Mesh _disc8x40, _disc6x32, _sphere28x16, _cylinder28;
+
+        public static Mesh SharedDisc8x40() => _disc8x40 != null ? _disc8x40 : (_disc8x40 = Disc(8, 40));
+        public static Mesh SharedDisc6x32() => _disc6x32 != null ? _disc6x32 : (_disc6x32 = Disc(6, 32));
+        public static Mesh SharedSphere28x16() => _sphere28x16 != null ? _sphere28x16 : (_sphere28x16 = Sphere(28, 16));
+        public static Mesh SharedCylinder28() => _cylinder28 != null ? _cylinder28 : (_cylinder28 = Cylinder(28));
+
         /// <summary>直径 1 的圆盘，顶点色 alpha 自中心向边缘衰减（命中闪光/闪白壳用，不依赖贴图）。</summary>
         public static Mesh Disc(int rings, int seg)
         {

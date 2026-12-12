@@ -113,6 +113,7 @@ internal static class DeviceHeadBarExt
     /// ⑤ 未到 NextRefresh：返回；到了就推后 RefreshSeconds 再 Push。</summary>
     internal static void OnLogicUpdate(FurnitureHeadBar bar)
     {
+        if (_entries.Count == 0) return;
         if ((++_calls & 63) == 0)
         {
             var now = UnityEngine.Time.unscaledTime;

@@ -50,11 +50,21 @@ internal sealed class TeslaCoilFx : MonoBehaviour
     private TeslaFxPainter _painter;
     private FxState _state = FxState.Idle;
     private float _stateT, _scanTimer, _idleTimer, _t, _ft, _seed, _alert;
-    private readonly List<Vector3> _candPos = new();
     private readonly List<Vector3> _hits = new();
     private readonly List<Vector3> _chain = new();
-    private bool _syncFire, _ready;
+    private bool _syncFire, _ready, _hasTarget;
     private int _errCount;
+    private int _lastFireSeed = int.MinValue;
+    private long _boundId;
+    private int _slot;
+    private Vector3 _cachedPos;
+    private int _posWarmup;
+
+    private static int _nextSlot;
+    private static readonly List<TeslaCoilFx> _instances = new();
+    private static readonly Dictionary<long, TeslaCoilFx> _byId = new();
+    private static string _routeWorldKey;
+    private static bool _subscribed;
 
     /// <summary>丧尸 instanceId → 躯干中心相对逻辑位置的高度（同类丧尸身高一致，量一次缓存）。</summary>
     private static readonly Dictionary<long, float> BodyOffset = new();
@@ -78,15 +88,24 @@ internal sealed class TeslaCoilFx : MonoBehaviour
                 return;
             }
             _painter = new TeslaFxPainter(_model, band, core, glow, disc);
-            CoilFirePipeline.CoilFired += OnCoilFired;
+            if (!_instances.Contains(this)) _instances.Add(this);
+            if (!_subscribed)
+            {
+                CoilFirePipeline.CoilFired += DispatchCoilFired;
+                _subscribed = true;
+            }
             _painter.Hide();
+            _slot = _nextSlot++;
+            _idleTimer = (_slot % 5) * 0.017f;
+            _cachedPos = _model.position;
+            _posWarmup = 3;
             _ready = true;
-            Trace("[TeslaFx] init ok pos=" + _model.position + " scale=" + _model.lossyScale.y);
+            Trace("[TeslaFx] init ok pos=" + _cachedPos + " scale=" + _model.lossyScale.y);
         }
         catch (Exception e) { Trace("[TeslaFx] init: " + e.Message); }
     }
 
-    private void Update()
+    public void Update()
     {
         if (!_ready) return;
         try
@@ -96,13 +115,19 @@ internal sealed class TeslaCoilFx : MonoBehaviour
             _t += udt;
             _ft += dt;
             _stateT += dt;
+            if (_posWarmup > 0)
+            {
+                _posWarmup--;
+                _cachedPos = _model.position;
+            }
             _scanTimer -= dt;
             if (_scanTimer <= 0f)
             {
                 _scanTimer = 0.3f;
-                Scan();
+                _cachedPos = _model.position;
+                _hasTarget = TowerWorldCache.HasZombieInRange(_cachedPos, SearchRange, 0.25f);
             }
-            _alert += ((_candPos.Count > 0 ? 1f : 0f) - _alert) * Mathf.Clamp01(udt * 6f);
+            _alert += ((_hasTarget ? 1f : 0f) - _alert) * Mathf.Clamp01(udt * 6f);
 
             // 只跟设备真实开火（与伤害同帧，链电已在事件里按实际受击清单建好）；冷却期的事件丢弃（设备间隔 2.2s 远大于整轮 0.6s）
             if (_syncFire && _state != FxState.Fire) Enter(FxState.Fire);
@@ -111,18 +136,42 @@ internal sealed class TeslaCoilFx : MonoBehaviour
             switch (_state)
             {
                 case FxState.Fire:
-                    _painter.DrawFire(_chain, (int)(_ft / 0.04f), _t, Mathf.Clamp01(_stateT / 0.05f));
+                {
+                    var intensity = Mathf.Clamp01(_stateT / 0.05f);
+                    var seed = (int)(_ft / 0.04f);
+                    if (seed != _lastFireSeed)
+                    {
+                        _lastFireSeed = seed;
+                        _painter.DrawFire(_chain, seed, _t, intensity);
+                    }
+                    else
+                    {
+                        _painter.UpdateFireIntensity(intensity);
+                    }
                     if (_stateT >= FireTime) Enter(FxState.Cooldown);
                     break;
+                }
                 case FxState.Cooldown:
-                    _painter.DrawFire(_chain, (int)(_ft / 0.04f), _t, Mathf.Clamp01(1f - _stateT / CooldownTime));
+                {
+                    var intensity = Mathf.Clamp01(1f - _stateT / CooldownTime);
+                    var seed = (int)(_ft / 0.04f);
+                    if (seed != _lastFireSeed)
+                    {
+                        _lastFireSeed = seed;
+                        _painter.DrawFire(_chain, seed, _t, intensity);
+                    }
+                    else
+                    {
+                        _painter.UpdateFireIntensity(intensity);
+                    }
                     if (_stateT >= CooldownTime) Enter(FxState.Idle);
                     break;
+                }
                 default:
                     _idleTimer -= udt;
                     if (_idleTimer <= 0f)
                     {
-                        _idleTimer = 0.05f;      // 20Hz 重抖形
+                        _idleTimer = 0.085f;      // 12Hz 错峰重抖形
                         _seed++;
                         _painter.DrawIdle((int)_seed, _t, _alert);
                     }
@@ -139,17 +188,61 @@ internal sealed class TeslaCoilFx : MonoBehaviour
     {
         _state = s;
         _stateT = 0f;
+        if (s == FxState.Fire) _lastFireSeed = int.MinValue;
         if (s == FxState.Idle) _idleTimer = 0f;    // 回待机立即画，不留空窗
+    }
+
+    private static void DispatchCoilFired(long furnitureId, IReadOnlyList<long> ids, IReadOnlyList<Vector3> pos)
+    {
+        if (ids == null || pos == null || ids.Count == 0) return;
+        var wk = WorldGeneration.Key;
+        if (wk != _routeWorldKey)
+        {
+            _routeWorldKey = wk;
+            _byId.Clear();
+        }
+        if (!_byId.TryGetValue(furnitureId, out var fx) || fx == null || !fx._ready)
+        {
+            fx = BindOwner(furnitureId);
+            if (fx != null)
+            {
+                fx._boundId = furnitureId;
+                _byId[furnitureId] = fx;
+            }
+        }
+        if (fx != null && fx._ready) fx.HandleCoilFired(ids, pos);
+    }
+
+    private static TeslaCoilFx BindOwner(long furnitureId)
+    {
+        var obj = ResolveModelObj(furnitureId);
+        if (obj != null)
+        {
+            for (var i = 0; i < _instances.Count; i++)
+            {
+                var fx = _instances[i];
+                if (fx != null && fx._ready && fx.gameObject == obj) return fx;
+            }
+        }
+        var dxz = OwnLogicPos(furnitureId);
+        if (!dxz.HasValue) return null;
+        for (var i = 0; i < _instances.Count; i++)
+        {
+            var fx = _instances[i];
+            if (fx == null || !fx._ready || fx._model == null) continue;
+            var d = dxz.Value - fx._model.position;
+            if (d.x * d.x + d.z * d.z <= 1f) return fx;
+        }
+        return null;
     }
 
     /// <summary>只认本塔（该家具的 show 模型=本组件所在模型）：受击点=官方本次开火实际掉血的丧尸，取掉血瞬间的逻辑位置 + 躯干高。
     /// 位置在事件回调里立刻取齐（清单是逻辑侧复用的缓冲，下次开火即清）。</summary>
-    private void OnCoilFired(long furnitureId, IReadOnlyList<long> ids, IReadOnlyList<Vector3> pos)
+    private void HandleCoilFired(IReadOnlyList<long> ids, IReadOnlyList<Vector3> pos)
     {
         try
         {
-            if (_model == null || !_ready || ids == null || pos == null || ids.Count == 0) return;
-            if (!IsOwnModel(furnitureId)) return;
+            if (_model == null || !_ready) return;
             _hits.Clear();
             for (var i = 0; i < ids.Count && i < pos.Count; i++)
             {
@@ -163,10 +256,9 @@ internal sealed class TeslaCoilFx : MonoBehaviour
         catch (Exception e) { if (_errCount++ < 5) Trace("[TeslaFx] fired: " + e.Message); }
     }
 
-    /// <summary>家具 show 模型是否就是本组件所在的模型根（按模型实例比对，相邻线圈不会串台；模型解析不到退回位姿比对）。</summary>
-    private bool IsOwnModel(long furnitureId)
+    /// <summary>解析家具 show 模型根（供 O(1) 懒绑定用）。</summary>
+    private static GameObject ResolveModelObj(long furnitureId)
     {
-        GameObject obj = null;
         try
         {
             var amm = BaseSingleton<BattleShowWorld>.Instance?._AgentModelManager;
@@ -183,15 +275,11 @@ internal sealed class TeslaCoilFx : MonoBehaviour
                 if (showId != 0) try { m = amm.GetAgentModel(showId); } catch { }
                 if (m == null) try { m = amm.GetAgentModelByLogicInstanceId(furnitureId); } catch { }
                 if (m == null) try { m = amm.GetAgentModel(furnitureId); } catch { }
-                if (m != null) obj = m.Obj;
+                if (m != null) return m.Obj;
             }
         }
         catch { }
-        if (obj != null) return obj == gameObject;
-        var dxz = OwnLogicPos(furnitureId);
-        if (!dxz.HasValue) return false;
-        var d = dxz.Value - _model.position;
-        return d.x * d.x + d.z * d.z <= 1f;
+        return null;
     }
 
     private static Vector3? OwnLogicPos(long furnitureId)
@@ -205,47 +293,6 @@ internal sealed class TeslaCoilFx : MonoBehaviour
             return tc != null ? tc.Position : (Vector3?)null;
         }
         catch { return null; }
-    }
-
-    /// <summary>配置行射程内的活丧尸 → 待机警戒候选（躯干中心）；只影响待机电弧强弱，不参与放电落点。</summary>
-    private void Scan()
-    {
-        _candPos.Clear();
-        try
-        {
-            if (!BaseSingleton<BattleLogicWorld>.IsInstanceCreated) return;
-            var all = BaseSingleton<BattleLogicWorld>.Instance?._AgentManager?.GetAllAgent();
-            if (all == null) return;
-            for (var i = 0; i < all.Count; i++)
-            {
-                try
-                {
-                    var a = all[i];
-                    if (a == null || a.IsDead) continue;
-                    var z = a.TryCast<Zombie>();
-                    if (z == null) continue;
-                    AddCandidate(z);
-                }
-                catch { }
-            }
-        }
-        catch { }
-    }
-
-    private void AddCandidate(Zombie z)
-    {
-        var tc = GetComp<TransformComponent>(z);
-        if (tc == null) return;
-        var pos = tc.Position;
-        long id = 0;
-        try { id = z.InstanceId; } catch { }
-        var p = pos + Vector3.up * BodyHeightOf(id, pos);
-        var o = _model.position;
-        var dx = p.x - o.x;
-        var dz = p.z - o.z;
-        var range = SearchRange;
-        if (dx * dx + dz * dz > range * range) return;
-        _candPos.Add(p);
     }
 
     /// <summary>躯干中心高度=模型 Renderer 包围盒中心 − 逻辑位置；取不到模型时按 0.9m。
@@ -318,7 +365,14 @@ internal sealed class TeslaCoilFx : MonoBehaviour
 
     private void OnDestroy()
     {
-        try { CoilFirePipeline.CoilFired -= OnCoilFired; } catch { }
+        _instances.Remove(this);
+        if (_boundId != 0 && _byId.TryGetValue(_boundId, out var cur) && cur == this) _byId.Remove(_boundId);
+        if (_instances.Count == 0 && _subscribed)
+        {
+            try { CoilFirePipeline.CoilFired -= DispatchCoilFired; } catch { }
+            _subscribed = false;
+            _byId.Clear();
+        }
         try { if (_painter != null) _painter.Dispose(); }
         catch (Exception e) { Trace("[TeslaFx] dispose: " + e.Message); }
         _painter = null;

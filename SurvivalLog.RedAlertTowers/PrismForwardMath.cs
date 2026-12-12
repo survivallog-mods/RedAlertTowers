@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
 
 namespace SurvivalLog.RedAlertTowers;
 
@@ -129,9 +128,18 @@ internal static class PrismForwardMath
         }
     }
 
-    /// <summary>同层候选按离主塔由近到远（OrderBy 稳定排序：同距按下标先后）。</summary>
-    private static IEnumerable<int> NearestFirst(List<int> ids, Func<int, (float dx, float dy, float dz)> rel) =>
-        ids.OrderBy(i => { var d = rel(i); return d.dx * d.dx + d.dz * d.dz; });
+    /// <summary>同层候选按离主塔由近到远（同距按下标先后保序，与原 OrderBy 稳定排序等价）。</summary>
+    private static List<int> NearestFirst(List<int> ids, Func<int, (float dx, float dy, float dz)> rel)
+    {
+        ids.Sort((a, b) =>
+        {
+            var da = rel(a);
+            var db = rel(b);
+            var cmp = (da.dx * da.dx + da.dz * da.dz).CompareTo(db.dx * db.dx + db.dz * db.dz);
+            return cmp != 0 ? cmp : a.CompareTo(b);
+        });
+        return ids;
+    }
 
     private static bool InSupportRange((float dx, float dy, float dz) d, float range) =>
         InSupportRange(d.dx, d.dy, d.dz, range);

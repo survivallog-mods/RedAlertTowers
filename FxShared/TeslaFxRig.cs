@@ -16,30 +16,63 @@ namespace SurvivalLog.ModShared
         public const float GlowRatio = 2.4f;      // 辉光宽=蓝带宽×此比例
         private const float MinBandPx = 4f;       // 蓝带在屏幕上的最小宽度（像素）
 
-        private static Camera _cam;
-        private static float _camTimer;
+        private static Camera _cam, _camForTransform;
+        private static Transform _camTransform;
+        private static float _nextCamRefresh = -1f;
         private static Camera _camOverride;
+        private static int _camFrame = -1;
+        private static bool _camValid;
+        private static Vector3 _camPos;
+        private static Quaternion _camRot = Quaternion.identity;
+        private static bool _camOrtho;
+        private static float _camPixelFactor;
 
-        /// <summary>一条三层闪电：蓝带 + 亮芯（+可选辉光），各一个 MeshFilter，共用同一折线。</summary>
+        private static Material _sharedBandSrc, _sharedCoreSrc, _sharedGlowSrc;
+        private static Material _sharedBand, _sharedArcBand, _sharedCore, _sharedArcCore;
+        private static readonly Material[] _sharedIdleGlows = new Material[8];
+        private static readonly Color FixedGlowColor = new Color(0.45f, 0.45f, 1f, 1f);
+
+        /// <summary>一条三层闪电：蓝带 + 亮芯（+可选辉光），各一个 MeshFilter 与固定复用 Mesh，共用同一折线。</summary>
         public sealed class Elem
         {
             public readonly MeshFilter Band, Core, Glow;   // Glow=null：这条不带辉光
+            public readonly Mesh BandMesh, CoreMesh, GlowMesh;
             public readonly Material GlowMat;
+            public readonly GameObject BandGo, CoreGo, GlowGo;
+            internal float LastGlow = -1f;
+            private bool _active = true, _glowActive = true;
 
-            internal Elem(TeslaFxRig rig, string name, Material band, Material core, Material glowMat)
+            internal Elem(TeslaFxRig rig, string name, Material band, Material core, Material glowMat, bool fireGroup)
             {
-                Band = rig.Ribbon(name + "Band", band);
-                Core = rig.Ribbon(name + "Core", core);
+                BandMesh = rig.OwnMesh(name + "Band");
+                CoreMesh = rig.OwnMesh(name + "Core");
+                Band = rig.Ribbon(name + "Band", BandMesh, band, fireGroup, out BandGo);
+                Core = rig.Ribbon(name + "Core", CoreMesh, core, fireGroup, out CoreGo);
                 GlowMat = glowMat;
-                Glow = glowMat != null ? rig.Ribbon(name + "Glow", glowMat) : null;
+                if (glowMat != null)
+                {
+                    GlowMesh = rig.OwnMesh(name + "Glow");
+                    Glow = rig.Ribbon(name + "Glow", GlowMesh, glowMat, fireGroup, out GlowGo);
+                }
             }
 
-            public void Clear()
+            public void SetActive(bool on, bool glowOn)
             {
-                Band.sharedMesh = null;
-                Core.sharedMesh = null;
-                if (Glow != null) Glow.sharedMesh = null;
+                if (on != _active)
+                {
+                    _active = on;
+                    if (BandGo != null) BandGo.SetActive(on);
+                    if (CoreGo != null) CoreGo.SetActive(on);
+                }
+                var gOn = on && glowOn;
+                if (GlowGo != null && gOn != _glowActive)
+                {
+                    _glowActive = gOn;
+                    GlowGo.SetActive(gOn);
+                }
             }
+
+            public void Clear() => SetActive(false, false);
         }
 
         public readonly Transform Model;
@@ -47,9 +80,14 @@ namespace SurvivalLog.ModShared
         public readonly Material Band, ArcBand, Core, ArcCore, Hit, Halo, BallFlash, BodyFlash;
 
         private readonly GameObject _root;
+        private readonly GameObject _fireRoot;
+        private bool _fireActive;
         private readonly Material _glowSrc;
         private readonly List<Material> _owned = new List<Material>();
+        private readonly List<Mesh> _ownedMeshes = new List<Mesh>();
         private readonly List<GameObject> _shells = new List<GameObject>();
+
+        public Material GlowSrc => _glowSrc;
 
         /// <param name="model">线圈模型根（决定锚点/缩放）。</param>
         /// <param name="band">bundle 的 Fx_BoltBlue（蓝带，普通混合）。</param>
@@ -62,20 +100,39 @@ namespace SurvivalLog.ModShared
             _root = new GameObject("TeslaFx");
             _root.transform.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
             _root.transform.localScale = Vector3.one;
+            _fireRoot = new GameObject("Fire");
+            _fireRoot.transform.SetParent(_root.transform, false);
+            _fireRoot.SetActive(false);
 
-            // 闪电：蓝带 + 白芯
-            Band = Own(band, 3000);
+            if (band == null || core == null || glow == null || disc == null)
+                throw new ArgumentNullException("material");
+
+            if (_sharedBand == null || _sharedArcBand == null || _sharedBandSrc != band)
+            {
+                _sharedBandSrc = band;
+                _sharedBand = new Material(band) { renderQueue = 3000 };
+                var bc = _sharedBand.GetColor("_Color");
+                bc.a = 0.92f;
+                _sharedBand.SetColor("_Color", bc);
+                _sharedArcBand = new Material(band) { renderQueue = 3000 };
+                _sharedArcBand.SetColor("_Color", new Color(0.40f, 0.40f, 1f, 0.92f));
+            }
+            if (_sharedCore == null || _sharedArcCore == null || _sharedCoreSrc != core)
+            {
+                _sharedCoreSrc = core;
+                _sharedCore = new Material(core) { renderQueue = 3001 };
+                _sharedCore.SetColor("_Color", Color.white);
+                _sharedArcCore = new Material(core) { renderQueue = 3001 };
+                _sharedArcCore.SetColor("_Color", new Color(0.62f, 0.62f, 1f, 1f));
+            }
+
+            // 闪电：蓝带 + 白芯；待机弧：RA2 原版蓝紫明暗
+            Band = _sharedBand;
             BandColor = Band.GetColor("_Color");
-            BandColor.a = 0.92f;
-            Band.SetColor("_Color", BandColor);
-            Core = Own(core, 3001);
-            Core.SetColor("_Color", Color.white);
-            // 待机弧：RA2 原版电弧实测色——主色 #6666FF、高光 #9999FF（蓝紫明暗，不是白芯）
-            ArcBand = Own(band, 3000);
-            ArcBand.SetColor("_Color", new Color(0.40f, 0.40f, 1f, 0.92f));
-            ArcCore = Own(core, 3001);
-            ArcCore.SetColor("_Color", new Color(0.62f, 0.62f, 1f, 1f));
-            GlowColor = new Color(0.45f, 0.45f, 1f, 1f);
+            Core = _sharedCore;
+            ArcBand = _sharedArcBand;
+            ArcCore = _sharedArcCore;
+            GlowColor = FixedGlowColor;
             _glowSrc = glow;
             Hit = Own(disc, 3002);
             Hit.SetInt("_ZTest", 8);              // Always：命中闪光盖在躯干上（闪白壳保持默认 LEqual，被前方红板正常遮挡）
@@ -84,20 +141,60 @@ namespace SurvivalLog.ModShared
             BodyFlash = Own(disc, 3001);
         }
 
-        /// <summary>新建一条闪电元素。glow=true 时自带一份辉光材质克隆（队列 2998：先画，蓝带/亮芯叠在上面）。</summary>
-        public Elem NewElem(string name, Material band, Material core, bool glow)
+        public void SetFireActive(bool active)
         {
-            if (!glow) return new Elem(this, name, band, core, null);
+            if (active == _fireActive) return;
+            _fireActive = active;
+            if (_fireRoot != null) _fireRoot.SetActive(active);
+        }
+
+        /// <summary>新建一条闪电元素。glow=true 时自带一份辉光材质克隆（队列 2998：先画，蓝带/亮芯叠在上面）。</summary>
+        public Elem NewElem(string name, Material band, Material core, bool glow, bool fireGroup = false)
+        {
+            if (!glow) return new Elem(this, name, band, core, null, fireGroup);
+            return new Elem(this, name, band, core, NewOwnedGlow(1f), fireGroup);
+        }
+
+        /// <summary>新建闪电元素并直接使用指定辉光材质（共享或每塔私有）。</summary>
+        public Elem NewElemWithMat(string name, Material band, Material core, Material glowMat, bool fireGroup = false) =>
+            new Elem(this, name, band, core, glowMat, fireGroup);
+
+        /// <summary>静态共享固定透明度待机弧辉光材质（按 slot 缓存，切场景或源材质变更自动重建）。</summary>
+        public static Material SharedIdleGlow(Material src, int slot, float alpha)
+        {
+            if (src == null) throw new ArgumentNullException("material");
+            if (_sharedGlowSrc != src)
+            {
+                _sharedGlowSrc = src;
+                for (var i = 0; i < _sharedIdleGlows.Length; i++) _sharedIdleGlows[i] = null;
+            }
+            var m = _sharedIdleGlows[slot];
+            if (m == null)
+            {
+                m = new Material(src) { renderQueue = 2998 };
+                var c = FixedGlowColor;
+                c.a = alpha;
+                m.SetColor("_Color", c);
+                _sharedIdleGlows[slot] = m;
+            }
+            return m;
+        }
+
+        /// <summary>新建本塔私有的可调透明度辉光材质（随本台架 Dispose 销毁）。</summary>
+        public Material NewOwnedGlow(float alpha)
+        {
             var g = Own(_glowSrc, 2998);
-            g.SetColor("_Color", GlowColor);
-            return new Elem(this, name, band, core, g);
+            var c = GlowColor;
+            c.a = alpha;
+            g.SetColor("_Color", c);
+            return g;
         }
 
         /// <summary>挂在场景根下的面片（命中闪光/球体辉光），默认隐藏，位置朝向由绘制器每帧设。</summary>
-        public MeshRenderer NewDisc(string name, Mesh mesh, Material mat)
+        public MeshRenderer NewDisc(string name, Mesh mesh, Material mat, bool fireGroup = false)
         {
             var go = new GameObject(name);
-            go.transform.SetParent(_root.transform, false);
+            go.transform.SetParent((fireGroup ? _fireRoot : _root).transform, false);
             go.AddComponent<MeshFilter>().sharedMesh = mesh;
             var mr = go.AddComponent<MeshRenderer>();
             mr.sharedMaterial = mat;
@@ -146,22 +243,61 @@ namespace SurvivalLog.ModShared
         {
             _camOverride = cam;
             _cam = cam;
+            _camForTransform = cam;
+            _camTransform = cam != null ? cam.transform : null;
+            _camFrame = -1;
+            _camValid = false;
+            _nextCamRefresh = -1f;
+        }
+
+        private static void EnsureCameraSnapshot()
+        {
+            var frame = Time.frameCount;
+            if (_camOverride == null && _camValid && _camFrame == frame) return;
+            var cam = ActiveCamera();
+            if (cam == null)
+            {
+                _camValid = false;
+                _camPos = Vector3.up * 20f + Vector3.forward * 20f;
+                _camRot = Quaternion.identity;
+                return;
+            }
+            if (_camTransform == null || !ReferenceEquals(_camForTransform, cam))
+            {
+                _camForTransform = cam;
+                _camTransform = cam.transform;
+            }
+            _camPos = _camTransform.position;
+            _camRot = _camTransform.rotation;
+            var h = cam.pixelHeight > 0 ? cam.pixelHeight : 2160;
+            _camOrtho = cam.orthographic;
+            _camPixelFactor = _camOrtho
+                ? (cam.orthographicSize * 2f / h)
+                : (2f * Mathf.Tan(cam.fieldOfView * Mathf.Deg2Rad * 0.5f) / h);
+            _camFrame = frame;
+            _camValid = true;
         }
 
         /// <summary>ribbon 的侧向、面片朝向靠它；拿不到相机时侧向会错，所以不依赖 Camera.main（游戏主相机未打 MainCamera 标签）。</summary>
         public static Vector3 CamPos()
         {
-            var cam = ActiveCamera();
-            return cam != null ? cam.transform.position : Vector3.up * 20f + Vector3.forward * 20f;
+            EnsureCameraSnapshot();
+            return _camPos;
+        }
+
+        public static Quaternion CamRot()
+        {
+            EnsureCameraSnapshot();
+            return _camRot;
         }
 
         /// <summary>取相机：自测覆盖 → 游戏内启用的 Game 相机（depth 最大）→ 任意相机，1s 缓存。</summary>
         public static Camera ActiveCamera()
         {
             if (_camOverride != null) return _camOverride;
-            _camTimer -= Time.unscaledDeltaTime;
-            if (_cam != null && _camTimer > 0f) return _cam;
-            _camTimer = 1f;
+            var now = Time.unscaledTime;
+            if (_cam != null && now < _nextCamRefresh) return _cam;
+            _nextCamRefresh = now + 1f;
             _cam = null;
             var cams = Camera.allCameras;
             Camera any = null;
@@ -184,24 +320,32 @@ namespace SurvivalLog.ModShared
             _shells.Clear();
             foreach (var m in _owned) if (m != null) Destroy(m);
             _owned.Clear();
+            foreach (var m in _ownedMeshes) if (m != null) Destroy(m);
+            _ownedMeshes.Clear();
         }
 
         /// <summary>at 处一个屏幕像素对应的世界尺寸（透视按距离，正交按 orthographicSize）。internal：光棱塔台架复用。</summary>
         internal static float PixelSize(Vector3 at)
         {
-            var cam = ActiveCamera();
-            if (cam == null) return 1f / 236f;             // 无相机：按实机标定的 4K 像素密度兜底
-            var h = cam.pixelHeight > 0 ? cam.pixelHeight : 2160;
-            if (cam.orthographic) return cam.orthographicSize * 2f / h;
-            var d = Vector3.Distance(cam.transform.position, at);
-            return 2f * d * Mathf.Tan(cam.fieldOfView * Mathf.Deg2Rad * 0.5f) / h;
+            EnsureCameraSnapshot();
+            if (!_camValid) return 1f / 236f;             // 无相机：按实机标定的 4K 像素密度兜底
+            if (_camOrtho) return _camPixelFactor;
+            return Vector3.Distance(_camPos, at) * _camPixelFactor;
         }
 
-        private MeshFilter Ribbon(string name, Material mat)
+        private Mesh OwnMesh(string name)
         {
-            var go = new GameObject(name);
-            go.transform.SetParent(_root.transform, false);
+            var m = new Mesh { name = name };
+            _ownedMeshes.Add(m);
+            return m;
+        }
+
+        private MeshFilter Ribbon(string name, Mesh mesh, Material mat, bool fireGroup, out GameObject go)
+        {
+            go = new GameObject(name);
+            go.transform.SetParent((fireGroup ? _fireRoot : _root).transform, false);
             var mf = go.AddComponent<MeshFilter>();
+            mf.sharedMesh = mesh;
             var mr = go.AddComponent<MeshRenderer>();
             mr.sharedMaterial = mat;
             NoShadow(mr);

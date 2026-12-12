@@ -43,15 +43,23 @@ internal sealed class PrismTowerFx : MonoBehaviour
     private Transform _model;
     private Transform _rig;
     private PrismFxPainter _painter;
-    private float _stateT, _scanTimer, _alert, _t;
-    private bool _firing, _ready;
-    private int _errCount;
-    private readonly List<Vector3> _candPos = new();
+    private float _stateT, _scanTimer, _alert, _t, _rotAcc;
+    private bool _firing, _ready, _hasTarget, _wasCharge;
+    private int _errCount, _posWarmup, _lastFireStep = int.MinValue;
+    private long _boundId;
+    private Vector3 _cachedPos;
     private readonly List<Vector3> _supportFrom = new();
     private readonly List<Vector3> _supportTo = new();
     private readonly List<Vector3> _diffTargets = new();
     private Vector3 _target, _targetFeet;
     private int _supportCount;
+
+    private static int _alertFrame = -1;
+    private static float _prevMaxAlert, _curMaxAlert;
+    private static readonly List<PrismTowerFx> _instances = new();
+    private static readonly Dictionary<long, PrismTowerFx> _byId = new();
+    private static string _routeWorldKey;
+    private static bool _subscribed;
 
     public PrismTowerFx(IntPtr p) : base(p) { }
     public PrismTowerFx() { }
@@ -71,10 +79,17 @@ internal sealed class PrismTowerFx : MonoBehaviour
             }
             _rig = FindDeep(_model, "MirrorRig");
             _painter = new PrismFxPainter(_model, core, glow, ring);
-            PrismForward.PrismFired += OnPrismFired;
+            if (!_instances.Contains(this)) _instances.Add(this);
+            if (!_subscribed)
+            {
+                PrismForward.PrismFired += DispatchPrismFired;
+                _subscribed = true;
+            }
             _painter.Hide();
+            _cachedPos = _model.position;
+            _posWarmup = 3;
             _ready = true;
-            Trace("[PrismFx] init ok pos=" + _model.position + " scale=" + _model.lossyScale.y + " rig=" + (_rig != null)
+            Trace("[PrismFx] init ok pos=" + _cachedPos + " scale=" + _model.lossyScale.y + " rig=" + (_rig != null)
                   + " glass=" + (_painter != null));
         }
         catch (Exception e) { Trace("[PrismFx] init: " + e.Message); }
@@ -87,15 +102,41 @@ internal sealed class PrismTowerFx : MonoBehaviour
         {
             var udt = Time.unscaledDeltaTime;     // 待机用真实时间：暂停时镜组仍在转、仍在呼吸
             _t += udt;
-            if (_rig != null && !_firing) _rig.Rotate(0f, RigDegPerSec * udt, 0f, Space.World);   // 开火时镜组锁角（原版：发射前机构停转）
+            var checkModel = false;
+            if (_posWarmup > 0)
+            {
+                _posWarmup--;
+                checkModel = true;
+            }
             _scanTimer -= udt;
             if (_scanTimer <= 0f)
             {
                 _scanTimer = 0.3f;
-                Scan();
+                checkModel = true;
             }
-            _alert += ((_candPos.Count > 0 ? 1f : 0f) - _alert) * Mathf.Clamp01(udt * 6f);
-            _painter.Breathe(_t, _alert);
+            if (checkModel)
+            {
+                var pos = _model.position;
+                if ((pos - _cachedPos).sqrMagnitude > 1e-6f)
+                {
+                    _cachedPos = pos;
+                    _painter.MarkMoved();
+                }
+                if (_scanTimer >= 0.299f)
+                    _hasTarget = TowerWorldCache.HasZombieInRange(_cachedPos, SearchRange, 0.25f);
+            }
+            _alert += ((_hasTarget ? 1f : 0f) - _alert) * Mathf.Clamp01(udt * 6f);
+
+            var frame = Time.frameCount;
+            if (frame != _alertFrame)
+            {
+                _alertFrame = frame;
+                _prevMaxAlert = _curMaxAlert;
+                _curMaxAlert = 0f;
+            }
+            if (_alert > _curMaxAlert) _curMaxAlert = _alert;
+            var sharedAlert = Mathf.Round(Mathf.Max(_prevMaxAlert, _curMaxAlert) * 20f) * 0.05f;
+            var breathT = Mathf.Floor(Time.unscaledTime * 20f) * 0.05f;
 
             if (_firing)
             {
@@ -105,11 +146,36 @@ internal sealed class PrismTowerFx : MonoBehaviour
                 {
                     _firing = false;
                     _painter.Hide();
+                    _painter.Breathe(breathT, sharedAlert, true);
                 }
                 else
                 {
-                    _painter.DrawFire(_target, _targetFeet, _supportFrom, _supportCount, _diffTargets, phase, _t, _supportTo);
+                    var isCharge = phase < 0.16f;
+                    var step = isCharge ? (int)(_stateT / 0.03f) : (int)(_stateT / 0.04f);
+                    if (step != _lastFireStep || isCharge != _wasCharge)
+                    {
+                        _lastFireStep = step;
+                        _wasCharge = isCharge;
+                        _painter.DrawFire(_target, _targetFeet, _supportFrom, _supportCount, _diffTargets, phase, _t, _supportTo);
+                    }
+                    else
+                    {
+                        _painter.UpdateFireFade(_target, _targetFeet, _supportCount, phase);
+                    }
                 }
+            }
+            else
+            {
+                if (_rig != null)
+                {
+                    _rotAcc += udt;
+                    if (_rotAcc >= 0.05f)
+                    {
+                        _rig.Rotate(0f, RigDegPerSec * _rotAcc, 0f, Space.World);   // 20Hz 旋转镜组（每步 ~0.5°）
+                        _rotAcc = 0f;
+                    }
+                }
+                _painter.Breathe(breathT, sharedAlert, checkModel);
             }
         }
         catch (Exception e)
@@ -118,12 +184,56 @@ internal sealed class PrismTowerFx : MonoBehaviour
         }
     }
 
+    private static void DispatchPrismFired(PrismFireEvent e)
+    {
+        if (e == null || float.IsNaN(e.Target.y)) return;
+        var wk = WorldGeneration.Key;
+        if (wk != _routeWorldKey)
+        {
+            _routeWorldKey = wk;
+            _byId.Clear();
+        }
+        if (!_byId.TryGetValue(e.MainId, out var fx) || fx == null || !fx._ready)
+        {
+            fx = BindOwner(e.MainId);
+            if (fx != null)
+            {
+                fx._boundId = e.MainId;
+                _byId[e.MainId] = fx;
+            }
+        }
+        if (fx != null && fx._ready) fx.HandlePrismFired(e);
+    }
+
+    private static PrismTowerFx BindOwner(long furnitureId)
+    {
+        var obj = ResolveModelObj(furnitureId);
+        if (obj != null)
+        {
+            for (var i = 0; i < _instances.Count; i++)
+            {
+                var fx = _instances[i];
+                if (fx != null && fx._ready && fx.gameObject == obj) return fx;
+            }
+        }
+        var dxz = OwnLogicPos(furnitureId);
+        if (!dxz.HasValue) return null;
+        for (var i = 0; i < _instances.Count; i++)
+        {
+            var fx = _instances[i];
+            if (fx == null || !fx._ready || fx._model == null) continue;
+            var d = dxz.Value - fx._model.position;
+            if (d.x * d.x + d.z * d.z <= 1f) return fx;
+        }
+        return null;
+    }
+
     /// <summary>只认本塔（该家具的 show 模型=本组件所在模型）：收到即拷贝载荷，进入 0.5 s 开火序列。</summary>
-    private void OnPrismFired(PrismFireEvent e)
+    private void HandlePrismFired(PrismFireEvent e)
     {
         try
         {
-            if (e == null || !_ready || float.IsNaN(e.Target.y) || !IsOwnModel(e.MainId)) return;   // 无主目标位：画不了，本发不显示
+            if (!_ready) return;
             _target = e.Target;
             _targetFeet = e.TargetFeet;
             _supportCount = e.SupportCount;
@@ -134,15 +244,16 @@ internal sealed class PrismTowerFx : MonoBehaviour
             _diffTargets.Clear();
             _diffTargets.AddRange(e.DiffusionTargets);
             _stateT = 0f;
+            _lastFireStep = int.MinValue;
+            _wasCharge = false;
             _firing = true;
         }
         catch (Exception ex) { if (_errCount++ < 5) Trace("[PrismFx] fired: " + ex.Message); }
     }
 
-    /// <summary>家具 show 模型是否就是本组件所在的模型根（按模型实例比对，相邻塔不会串台；模型解析不到退回位姿比对）。</summary>
-    private bool IsOwnModel(long furnitureId)
+    /// <summary>解析家具 show 模型根（供 O(1) 懒绑定用）。</summary>
+    private static GameObject ResolveModelObj(long furnitureId)
     {
-        GameObject obj = null;
         try
         {
             var amm = BaseSingleton<BattleShowWorld>.Instance?._AgentModelManager;
@@ -159,15 +270,11 @@ internal sealed class PrismTowerFx : MonoBehaviour
                 if (showId != 0) try { m = amm.GetAgentModel(showId); } catch { }
                 if (m == null) try { m = amm.GetAgentModelByLogicInstanceId(furnitureId); } catch { }
                 if (m == null) try { m = amm.GetAgentModel(furnitureId); } catch { }
-                if (m != null) obj = m.Obj;
+                if (m != null) return m.Obj;
             }
         }
         catch { }
-        if (obj != null) return obj == gameObject;
-        var dxz = OwnLogicPos(furnitureId);
-        if (!dxz.HasValue) return false;
-        var d = dxz.Value - _model.position;
-        return d.x * d.x + d.z * d.z <= 1f;
+        return null;
     }
 
     /// <summary>按名找后代（含失活）：模型经 DeviceModel.Finalize 后现有子件被整体归入 State01 节点，
@@ -190,37 +297,6 @@ internal sealed class PrismTowerFx : MonoBehaviour
         catch { return null; }
     }
 
-    /// <summary>配置行射程内的活丧尸 → 待机警戒候选（只影响呼吸幅度）。</summary>
-    private void Scan()
-    {
-        _candPos.Clear();
-        try
-        {
-            if (!BaseSingleton<BattleLogicWorld>.IsInstanceCreated) return;
-            var all = BaseSingleton<BattleLogicWorld>.Instance?._AgentManager?.GetAllAgent();
-            if (all == null) return;
-            var o = _model.position;
-            var range = SearchRange;
-            for (var i = 0; i < all.Count; i++)
-            {
-                try
-                {
-                    var z = all[i]?.TryCast<Zombie>();
-                    if (z == null || z.IsDead) continue;
-                    var tc = TeslaCoilFx.GetComp<TransformComponent>(z);
-                    if (tc == null) continue;
-                    var p = tc.Position;
-                    var dx = p.x - o.x;
-                    var dz = p.z - o.z;
-                    if (dx * dx + dz * dz > range * range) continue;
-                    _candPos.Add(p);
-                }
-                catch { }
-            }
-        }
-        catch { }
-    }
-
     private static Material LoadMat(AssetBundle bundle, string name)
     {
         try
@@ -237,7 +313,14 @@ internal sealed class PrismTowerFx : MonoBehaviour
 
     public void OnDestroy()
     {
-        try { PrismForward.PrismFired -= OnPrismFired; } catch { }
+        _instances.Remove(this);
+        if (_boundId != 0 && _byId.TryGetValue(_boundId, out var cur) && cur == this) _byId.Remove(_boundId);
+        if (_instances.Count == 0 && _subscribed)
+        {
+            try { PrismForward.PrismFired -= DispatchPrismFired; } catch { }
+            _subscribed = false;
+            _byId.Clear();
+        }
         try { if (_painter != null) _painter.Dispose(); }
         catch (Exception e) { Trace("[PrismFx] dispose: " + e.Message); }
         _painter = null;

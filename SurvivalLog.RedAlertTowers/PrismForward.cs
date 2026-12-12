@@ -80,6 +80,10 @@ internal static class PrismForward
                 Ev.Reset();
                 Ev.MainId = furniture.InstanceId;
                 _mainShowId = furniture.ShowInstanceId;         // 扩散命中的 DeviceFired 通知用（设备 showId）
+                _mainPos = LogicPos(furniture);
+                if (_mainPos.HasValue && !TowerWorldCache.HasZombieInRange(
+                        _mainPos.Value, PrismForwardMath.Range(PrismForwardMath.MaxSupport) + 1f, 0.15f))
+                    return false;
                 _baseAttack = device.Attack;
                 _baseRangeSqr = device.AttackRangeSqr;
                 _supportCost = 0f;
@@ -242,7 +246,6 @@ internal static class PrismForward
         Candidates.Clear();
         CandidatePos.Clear();
         Links.Clear();
-        _mainPos = LogicPos(main);
         if (!_mainPos.HasValue) return;
         Collect(main.InstanceId);
         if (Candidates.Count == 0) return;
@@ -270,19 +273,17 @@ internal static class PrismForward
     private static void Collect(long mainId)
     {
         if (!BaseSingleton<BattleLogicWorld>.IsInstanceCreated) return;
-        var all = BaseSingleton<BattleLogicWorld>.Instance?._AgentManager?.GetAllAgent();
-        if (all == null) return;
-        for (var i = 0; i < all.Count; i++)
+        TowerWorldCache.EnsureFresh(0.15f);
+        var towers = TowerWorldCache.PrismTowers;
+        var positions = TowerWorldCache.PrismPos;
+        for (var i = 0; i < towers.Count; i++)
         {
             try
             {
-                var f = all[i]?.TryCast<Furniture>();
+                var f = towers[i];
                 if (f == null || f.IsDead || f.InstanceId == mainId) continue;
-                if (f.AgentConfigId != PrismTower.Id) continue;
-                var p = LogicPos(f);
-                if (!p.HasValue) continue;
                 Candidates.Add(f);
-                CandidatePos.Add(p.Value);
+                CandidatePos.Add(positions[i]);
             }
             catch (Exception e) { WarnOnce("[Prism] enum: " + e.Message); }
         }
@@ -294,18 +295,7 @@ internal static class PrismForward
     {
         try
         {
-            var all = BaseSingleton<BattleLogicWorld>.Instance?._AgentManager?.GetAllAgent();
-            if (all == null) return true;
-            for (var i = 0; i < all.Count; i++)
-            {
-                var z = all[i]?.TryCast<Zombie>();
-                if (z == null || z.IsDead) continue;
-                var p = TeslaCoilFx.GetComp<TransformComponent>(z)?.Position;
-                if (!p.HasValue) continue;
-                var dx = p.Value.x - towerPos.x; var dz = p.Value.z - towerPos.z;
-                if (dx * dx + dz * dz <= rangeSqr) return true;
-            }
-            return false;
+            return TowerWorldCache.HasZombieInRange(towerPos, Mathf.Sqrt(rangeSqr), 0.15f);
         }
         catch { return true; }
     }
@@ -343,23 +333,22 @@ internal static class PrismForward
     private static void ApplyDiffusion()
     {
         if (!BaseSingleton<BattleLogicWorld>.IsInstanceCreated) return;
-        var all = BaseSingleton<BattleLogicWorld>.Instance?._AgentManager?.GetAllAgent();
-        if (all == null) return;
         var dmg = PrismForwardMath.DiffusionDamage(Ev.TotalDamage, Ev.SupportCount);
         if (dmg <= 0) return;
+        TowerWorldCache.EnsureFresh(0.15f);
+        var zombies = TowerWorldCache.LiveZombies;
+        var positions = TowerWorldCache.ZombiePos;
         var t = Ev.Target;
-        for (var i = 0; i < all.Count; i++)
+        for (var i = 0; i < zombies.Count; i++)
         {
             try
             {
-                var z = all[i]?.TryCast<Zombie>();
+                var p = positions[i];
+                if (!PrismForwardMath.InDiffusionRange(p.x - t.x, p.y - Ev.TargetFeet.y, p.z - t.z)) continue;
+                var z = zombies[i];
                 if (z == null || z.IsDead) continue;
                 var id = z.InstanceId;
                 if (id == _mainTargetId) continue;
-                var tc = TeslaCoilFx.GetComp<TransformComponent>(z);
-                if (tc == null) continue;
-                var p = tc.Position;
-                if (!PrismForwardMath.InDiffusionRange(p.x - t.x, p.y - Ev.TargetFeet.y, p.z - t.z)) continue;
                 var hp0 = z.CurrentHP;
                 z.TakeHpDamage(dmg);
                 var notified = NotifyHit(z);                    // 表现同步：血条 / 受击反馈 / 音效都靠这条通知

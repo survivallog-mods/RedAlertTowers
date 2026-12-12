@@ -112,14 +112,80 @@ namespace SurvivalLog.ModShared
             return best;
         }
 
+        private readonly struct RibbonBuf
+        {
+            public readonly Vector3[] Verts;
+            public readonly Vector2[] Uvs;
+            public readonly int[] Tris;
+
+            public RibbonBuf(int n)
+            {
+                Verts = new Vector3[n * 8];
+                Uvs = new Vector2[n * 8];
+                Tris = new int[(n - 1) * 36];
+                for (var i = 0; i < n; i++)
+                {
+                    var b = i * 8;
+                    Uvs[b] = new Vector2(0f, 0.5f);
+                    Uvs[b + 1] = new Vector2(0.34f, 0.5f);
+                    Uvs[b + 2] = new Vector2(0.66f, 0.5f);
+                    Uvs[b + 3] = new Vector2(1f, 0.5f);
+                    Uvs[b + 4] = new Vector2(0f, 0.5f);
+                    Uvs[b + 5] = new Vector2(0.34f, 0.5f);
+                    Uvs[b + 6] = new Vector2(0.66f, 0.5f);
+                    Uvs[b + 7] = new Vector2(1f, 0.5f);
+                }
+                for (var i = 0; i < n - 1; i++)
+                {
+                    var a = i * 8;
+                    var c = a + 8;
+                    var k = i * 36;
+                    for (var q = 0; q < 3; q++)
+                    {
+                        var p0 = a + q;
+                        var p1 = c + q;
+                        Tris[k + q * 6] = p0;
+                        Tris[k + q * 6 + 1] = p0 + 1;
+                        Tris[k + q * 6 + 2] = p1 + 1;
+                        Tris[k + q * 6 + 3] = p0;
+                        Tris[k + q * 6 + 4] = p1 + 1;
+                        Tris[k + q * 6 + 5] = p1;
+                    }
+                    var k2 = k + 18;
+                    for (var q = 0; q < 3; q++)
+                    {
+                        var p0 = a + 4 + q;
+                        var p1 = c + 4 + q;
+                        Tris[k2 + q * 6] = p0;
+                        Tris[k2 + q * 6 + 1] = p0 + 1;
+                        Tris[k2 + q * 6 + 2] = p1 + 1;
+                        Tris[k2 + q * 6 + 3] = p0;
+                        Tris[k2 + q * 6 + 4] = p1 + 1;
+                        Tris[k2 + q * 6 + 5] = p1;
+                    }
+                }
+            }
+        }
+
+        private static readonly Dictionary<int, RibbonBuf> _bufPool = new Dictionary<int, RibbonBuf>();
+
+        private static RibbonBuf GetBuf(int n)
+        {
+            if (_bufPool.TryGetValue(n, out var buf)) return buf;
+            if (_bufPool.Count >= 64) _bufPool.Clear();
+            buf = new RibbonBuf(n);
+            _bufPool[n] = buf;
+            return buf;
+        }
+
         /// <summary>闪电带网格：世界坐标顶点。每点 8 顶点（两组互相垂直的面 × 各 4 列），每段 36 索引。
         /// uv.x=0/0.34/0.66/1 供 shader 做横截面衰减（中间实、两边虚）。两组面保证任意视角不退化成线。</summary>
         public static Mesh Ribbon(Mesh mesh, List<Vector3> pts, Vector3 camPos, float wStart, float wEnd)
         {
+            if (pts == null || pts.Count < 2) return mesh;
             var n = pts.Count;
-            var verts = new Vector3[n * 8];
-            var uvs = new Vector2[n * 8];
-            var tris = new int[(n - 1) * 36];
+            var buf = GetBuf(n);
+            var verts = buf.Verts;
             for (var i = 0; i < n; i++)
             {
                 var tangent = i == 0 ? pts[1] - pts[0]
@@ -148,49 +214,18 @@ namespace SurvivalLog.ModShared
                 verts[b + 5] = pts[i] - s2 * w * 0.30f;
                 verts[b + 6] = pts[i] + s2 * w * 0.30f;
                 verts[b + 7] = pts[i] + s2 * w;
-                uvs[b] = new Vector2(0f, 0.5f);
-                uvs[b + 1] = new Vector2(0.34f, 0.5f);
-                uvs[b + 2] = new Vector2(0.66f, 0.5f);
-                uvs[b + 3] = new Vector2(1f, 0.5f);
-                uvs[b + 4] = new Vector2(0f, 0.5f);
-                uvs[b + 5] = new Vector2(0.34f, 0.5f);
-                uvs[b + 6] = new Vector2(0.66f, 0.5f);
-                uvs[b + 7] = new Vector2(1f, 0.5f);
             }
-            for (var i = 0; i < n - 1; i++)
+            if (mesh != null && mesh.vertexCount == n * 8)
             {
-                var a = i * 8;
-                var c = a + 8;
-                var k = i * 36;
-                for (var q = 0; q < 3; q++)
-                {
-                    var p0 = a + q;
-                    var p1 = c + q;
-                    tris[k + q * 6] = p0;
-                    tris[k + q * 6 + 1] = p0 + 1;
-                    tris[k + q * 6 + 2] = p1 + 1;
-                    tris[k + q * 6 + 3] = p0;
-                    tris[k + q * 6 + 4] = p1 + 1;
-                    tris[k + q * 6 + 5] = p1;
-                }
-                var k2 = k + 18;
-                for (var q = 0; q < 3; q++)
-                {
-                    var p0 = a + 4 + q;
-                    var p1 = c + 4 + q;
-                    tris[k2 + q * 6] = p0;
-                    tris[k2 + q * 6 + 1] = p0 + 1;
-                    tris[k2 + q * 6 + 2] = p1 + 1;
-                    tris[k2 + q * 6 + 3] = p0;
-                    tris[k2 + q * 6 + 4] = p1 + 1;
-                    tris[k2 + q * 6 + 5] = p1;
-                }
+                mesh.vertices = verts;
+                mesh.RecalculateBounds();
+                return mesh;
             }
             if (mesh == null) mesh = new Mesh { name = "TeslaRibbon" };
             else mesh.Clear();
             mesh.vertices = verts;
-            mesh.uv = uvs;
-            mesh.triangles = tris;
+            mesh.uv = buf.Uvs;
+            mesh.triangles = buf.Tris;
             mesh.RecalculateBounds();
             return mesh;
         }

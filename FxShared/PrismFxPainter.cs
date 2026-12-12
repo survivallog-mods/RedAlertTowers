@@ -26,71 +26,133 @@ namespace SurvivalLog.ModShared
         private static readonly Color CoreColor = new Color(0.984f, 0.898f, 1f, 1f);          // #FBE5FF
         private static readonly Color SupportColor = new Color(0.784f, 0.627f, 0.941f, 0.85f); // #C8A0F0
         private static readonly Color WaveColor = new Color(0.847f, 0.753f, 0.941f, 0.7f);    // #D8C0F0
+        private static readonly int ColorId = Shader.PropertyToID("_Color");
 
         private readonly PrismFxRig _rig;
         private readonly PrismFxRig.Elem _main, _charge, _pillar;
         private readonly PrismFxRig.Elem[] _scatter = new PrismFxRig.Elem[PrismFxGeo.MaxSupport];
         private readonly MeshFilter[] _support = new MeshFilter[PrismFxGeo.MaxSupport];
+        private readonly GameObject[] _supportGos = new GameObject[PrismFxGeo.MaxSupport];
+        private readonly bool[] _supportActive = new bool[PrismFxGeo.MaxSupport];
         private readonly MeshRenderer _topFlash, _hitFlash, _wave, _mirrorGlow;
+        private readonly GameObject _topFlashGo, _hitFlashGo, _waveGo, _mirrorGlowGo;
+        private readonly Transform _topFlashTr, _hitFlashTr, _waveTr, _mirrorGlowTr;
         private readonly MeshRenderer[] _scatterFlash = new MeshRenderer[PrismFxGeo.MaxSupport];
+        private readonly GameObject[] _scatterFlashGos = new GameObject[PrismFxGeo.MaxSupport];
+        private readonly Transform[] _scatterFlashTrs = new Transform[PrismFxGeo.MaxSupport];
+        private readonly bool[] _scatterFlashActive = new bool[PrismFxGeo.MaxSupport];
+        private readonly Material _scatterGlowMat, _scatterMidMat, _scatterFlashMat;
         private readonly List<Vector3> _pts = new List<Vector3>();
         private readonly System.Random _rng = new System.Random(977);
+        private bool _idleVisible, _fireVisible, _pillarBuilt, _mirrorPlaced;
+        private bool _mainActive, _chargeActive, _topFlashActive, _hitFlashActive, _waveActive;
+        private int _activeSupport, _activeScatter;
+        private Vector3 _cachedModelPos, _pillarCam, _mirrorPos;
+        private float _cachedScaleY = -1f;
+        private Quaternion _lastMirrorRot = Quaternion.identity;
 
         public PrismFxPainter(Transform model, Material core, Material glow, Material ring)
         {
             var r = _rig = new PrismFxRig(model, core, glow, ring);
-            _main = r.NewElem("Main", GlowColor, MidColor, CoreColor);
-            _charge = r.NewElem("Charge", GlowColor, MidColor, CoreColor);
-            _pillar = r.NewElem("Pillar", GlowColor, MidColor, CoreColor);
+            var sharedCore = r.SharedCoreMat();
+            var sharedSupport = r.SharedSupportMat();
+            _main = r.NewElemWithMats("Main", r.OwnGlow(2998, GlowColor), r.OwnGlow(2999, MidColor), sharedCore, true);
+            _charge = r.NewElemWithMats("Charge", r.OwnGlow(2998, GlowColor), r.OwnGlow(2999, MidColor), sharedCore, true);
+            _pillar = r.NewElemWithMats("Pillar", r.SharedPillarGlowMat(), r.SharedPillarMidMat(), r.SharedPillarCoreMat(), false);
+            _scatterGlowMat = r.OwnGlow(2998, Alpha(SupportColor, 0.5f));
+            _scatterMidMat = r.OwnGlow(2999, Alpha(SupportColor, 0.8f));
+            _scatterFlashMat = r.OwnRing(3002, Color.white, true);
+            var disc = TeslaFxMeshes.SharedDisc6x32();
             for (var i = 0; i < _scatter.Length; i++)
             {
-                _scatter[i] = r.NewElem("Scatter" + i, Alpha(SupportColor, 0.5f), Alpha(SupportColor, 0.8f), CoreColor);
-                _support[i] = r.NewRibbon("Support" + i, SupportColor);
+                _scatter[i] = r.NewElemWithMats("Scatter" + i, _scatterGlowMat, _scatterMidMat, sharedCore, true);
+                var smf = _support[i] = r.NewRibbon("Support" + i, sharedSupport, true);
+                _supportGos[i] = smf.gameObject;
+                _supportGos[i].SetActive(false);
+                var sf = _scatterFlash[i] = r.NewDiscWithMat("ScatterFlash" + i, disc, _scatterFlashMat, true);
+                _scatterFlashGos[i] = sf.gameObject;
+                _scatterFlashTrs[i] = sf.transform;
             }
-            var disc = TeslaFxMeshes.Disc(6, 32);
-            _topFlash = r.NewDisc("TopFlash", disc, Color.white, true);
-            _hitFlash = r.NewDisc("HitFlash", disc, Color.white, true);
-            for (var i = 0; i < _scatterFlash.Length; i++) _scatterFlash[i] = r.NewDisc("ScatterFlash" + i, disc, Color.white, true);
-            _wave = r.NewDisc("Wave", PrismFxGeo.Ring(16, 40, 0.88f), WaveColor);   // 亮环贴外缘：看到的环 ≈ 当前半径
-            _mirrorGlow = r.NewDisc("MirrorGlow", disc, Alpha(GlowColor, 0.38f));  // 非 overlay：被墙体 / 躯干正常遮挡
+            _topFlash = r.NewDisc("TopFlash", disc, Color.white, true, true);
+            _topFlashGo = _topFlash.gameObject;
+            _topFlashTr = _topFlash.transform;
+            _hitFlash = r.NewDisc("HitFlash", disc, Color.white, true, true);
+            _hitFlashGo = _hitFlash.gameObject;
+            _hitFlashTr = _hitFlash.transform;
+            _wave = r.NewDisc("Wave", PrismFxGeo.SharedRing16x40(), WaveColor, false, true);   // 亮环贴外缘：看到的环 ≈ 当前半径
+            _waveGo = _wave.gameObject;
+            _waveTr = _wave.transform;
+            _mirrorGlow = r.NewDiscWithMat("MirrorGlow", disc, r.SharedMirrorGlowMat(), false);  // 非 overlay：被墙体 / 躯干正常遮挡
+            _mirrorGlowGo = _mirrorGlow.gameObject;
+            _mirrorGlowTr = _mirrorGlow.transform;
+            _idleVisible = true;
+            _fireVisible = true;
             Hide();
         }
 
         // ───────────────────────── 帧绘制 ─────────────────────────
 
-        /// <summary>待机呼吸（2 s 周期；警戒时幅度 +50%）：① 玻璃材质 _BaseColor 亮度 [0.8, 1.0]（保留 alpha）；
-        /// ② 能量柱辉光 + 镜面辉光片的透明度同步起伏。开火帧由 DrawFire 首句 Hide 清掉。</summary>
-        public void Breathe(float t, float alert)
+        public void MarkMoved()
         {
-            var s = 0.5f * (1f - Mathf.Sin(2f * Mathf.PI * t / 2f));   // 0=峰 1=谷
-            var depth = 1f + 0.5f * alert;
-            var k = 1f - 0.2f * s * depth;
-            var glass = _rig.Glass;
-            for (var i = 0; i < glass.Count; i++)
+            _pillarBuilt = false;
+            _mirrorPlaced = false;
+        }
+
+        public void Breathe(float t, float alert) => Breathe(t, alert, true);
+
+        /// <summary>待机呼吸（2 s 周期；警戒时幅度 +50%）：全局共享材质每拍统一改色，几何仅在移动/视角变化时刷新。</summary>
+        public void Breathe(float t, float alert, bool checkModel)
+        {
+            if (_fireVisible) HideFire();
+            if (!_idleVisible)
             {
-                var m = glass[i];
-                if (m == null) continue;
-                var c = m.GetColor("_BaseColor");
-                c.r = c.g = c.b = k;
-                m.SetColor("_BaseColor", c);
+                _idleVisible = true;
+                _pillar.SetActive(true);
+                _mirrorGlowGo.SetActive(true);
             }
+            PrismFxRig.UpdateSharedBreathColors(_rig.Glass, _rig.GlassAlpha, t, alert, GlowColor, MidColor, CoreColor);
 
             var model = _rig.Model;
             if (model == null) return;
-            var a = Mathf.Clamp(0.85f - 0.6f * s * depth, 0.05f, 0.9f);
-            _pts.Clear();
-            _pts.AddRange(PrismFxGeo.Line(model.TransformPoint(new Vector3(0f, PrismFxGeo.PillarY0, 0f)),
-                model.TransformPoint(new Vector3(0f, PrismFxGeo.PillarY1, 0f)), 6));
-            Put(_pillar, _pts, PrismFxGeo.PillarGlowW, PrismFxGeo.PillarGlowW * 0.5f, PrismFxGeo.PillarGlowW * 0.2f,
-                a / GlowColor.a, 1f);
-            _pillar.CoreMat.SetColor("_Color", Alpha(CoreColor, a));       // 核心也呼吸（光束的核心恒亮）
+            var modelMoved = false;
+            if (!_pillarBuilt || !_mirrorPlaced || checkModel)
+            {
+                var pos = model.position;
+                var sy = model.lossyScale.y;
+                if ((pos - _cachedModelPos).sqrMagnitude > 1e-6f || Mathf.Abs(sy - _cachedScaleY) > 1e-4f)
+                {
+                    _cachedModelPos = pos;
+                    _cachedScaleY = sy;
+                    modelMoved = true;
+                }
+            }
 
-            var cam = TeslaFxRig.ActiveCamera();
-            _mirrorGlow.gameObject.SetActive(true);
-            _mirrorGlow.transform.SetPositionAndRotation(model.TransformPoint(new Vector3(0f, PrismFxGeo.MirrorY, 0f)),
-                cam != null ? cam.transform.rotation : Quaternion.identity);
-            _mirrorGlow.transform.localScale = Vector3.one * (PrismFxGeo.MirrorGlowD * model.lossyScale.y);
-            _mirrorGlow.sharedMaterial.SetColor("_Color", Alpha(GlowColor, Mathf.Clamp(0.38f - 0.28f * s * depth, 0.04f, 0.5f)));
+            var camPos = TeslaFxRig.CamPos();
+            if (!_pillarBuilt || modelMoved || (camPos - _pillarCam).sqrMagnitude > 0.04f)
+            {
+                var from = model.TransformPoint(new Vector3(0f, PrismFxGeo.PillarY0, 0f));
+                var to = model.TransformPoint(new Vector3(0f, PrismFxGeo.PillarY1, 0f));
+                _pts.Clear();
+                _pts.AddRange(PrismFxGeo.Line(from, to, 6));
+                PutGeometry(_pillar, _pts, PrismFxGeo.PillarGlowW, PrismFxGeo.PillarGlowW * 0.5f, PrismFxGeo.PillarGlowW * 0.2f, 1f);
+                _pillarCam = camPos;
+                _pillarBuilt = true;
+            }
+
+            var camRot = TeslaFxRig.CamRot();
+            if (!_mirrorPlaced || modelMoved)
+            {
+                _mirrorPos = model.TransformPoint(new Vector3(0f, PrismFxGeo.MirrorY, 0f));
+                _mirrorGlowTr.localScale = Vector3.one * (PrismFxGeo.MirrorGlowD * _cachedScaleY);
+                _mirrorGlowTr.SetPositionAndRotation(_mirrorPos, camRot);
+                _lastMirrorRot = camRot;
+                _mirrorPlaced = true;
+            }
+            else if (Quaternion.Angle(camRot, _lastMirrorRot) > 0.25f)
+            {
+                _mirrorGlowTr.SetPositionAndRotation(_mirrorPos, camRot);
+                _lastMirrorRot = camRot;
+            }
         }
 
         /// <summary>开火一帧。target = 主目标躯干中心；targetFeet = 主目标脚位（光波贴地用）；supportFrom = 各支援塔逻辑位
@@ -99,112 +161,244 @@ namespace SurvivalLog.ModShared
         public void DrawFire(Vector3 target, Vector3 targetFeet, IList<Vector3> supportFrom, int supportCount,
             IList<Vector3> diffusionTargets, float phase, float t, IList<Vector3> supportTo = null)
         {
-            Hide();
+            if (_idleVisible)
+            {
+                _idleVisible = false;
+                _pillar.SetActive(false);
+                _mirrorGlowGo.SetActive(false);
+            }
+            if (!_fireVisible)
+            {
+                _fireVisible = true;
+                _rig.SetFireActive(true);
+            }
             var model = _rig.Model;
             if (model == null) return;
-            var cam = TeslaFxRig.ActiveCamera();
             var camPos = TeslaFxRig.CamPos();
-            var rot = cam != null ? cam.transform.rotation : Quaternion.identity;
+            var rot = TeslaFxRig.CamRot();
             var emit = model.TransformPoint(new Vector3(0f, PrismFxGeo.EmitY, 0f));
+            var scaleY = model.lossyScale.y;
             var px = _rig.PixelSizeAt(emit);
             var bs = PrismFxGeo.BeamScaleOf(supportCount);
 
             if (phase < ChargeEnd)
             {
+                DisableMainElems();
                 var k = phase / ChargeEnd;
                 var basePt = model.TransformPoint(new Vector3(0f, 0.05f, 0f));
                 var tip = Vector3.Lerp(basePt, emit, k);
                 _pts.Clear();
                 _pts.AddRange(PrismFxGeo.Line(basePt, tip, 12));
+                _charge.SetActive(true);
+                _chargeActive = true;
                 Put(_charge, _pts, PrismFxGeo.Width(PrismFxGeo.CoreW * 1.33f, 1f), PrismFxGeo.Width(PrismFxGeo.CoreW * 0.67f, 1f),
                     PrismFxGeo.Width(PrismFxGeo.CoreW * 0.4f, 1f), 0.9f, 1f);
-                Flash(_topFlash, emit, 0.12f * model.lossyScale.y, 0.9f, rot);
+                Flash(_topFlash, _topFlashGo, _topFlashTr, ref _topFlashActive, emit, 0.12f * scaleY, 0.9f, rot);
                 return;
             }
+
+            if (_chargeActive) { _chargeActive = false; _charge.SetActive(false); }
+            if (_topFlashActive) { _topFlashActive = false; _topFlashGo.SetActive(false); }
 
             var fade = phase <= MainEnd ? 1f : 1f - (phase - MainEnd) / (1f - MainEnd);
             var coreFade = phase <= MainEnd ? 1f : Mathf.Clamp01(1f - (phase - MainEnd) / 0.15f);
             _pts.Clear();
             var lum = 1f + 0.08f * supportCount;                   // 亮度 +8%/档（spec §5.2），alpha 封顶 1
             _pts.AddRange(PrismFxGeo.Jitter(PrismFxGeo.Line(emit, target, 14), _rng, px));
+            _main.SetActive(true);
+            _mainActive = true;
             Put(_main, _pts, PrismFxGeo.Width(PrismFxGeo.GlowW, bs), PrismFxGeo.Width(PrismFxGeo.MidW, bs),
                 PrismFxGeo.Width(PrismFxGeo.CoreW, bs), fade * lum, coreFade);
 
             var coreLocal = PrismFxGeo.Width(PrismFxGeo.CoreW, bs);
-            var lift = Vector3.up * (PrismFxGeo.MirrorY * model.lossyScale.y);
+            var lift = Vector3.up * (PrismFxGeo.MirrorY * scaleY);
             var supW = _rig.Width(coreLocal, 2f);
+            var supLimit = supportFrom != null ? Mathf.Min(supportCount, supportFrom.Count) : 0;
+            if (supLimit > _support.Length) supLimit = _support.Length;
+            _activeSupport = supLimit;
             for (var i = 0; i < _support.Length; i++)
             {
-                var mf = _support[i];
-                if (i >= supportCount || supportFrom == null || i >= supportFrom.Count)
+                if (i >= supLimit)
                 {
-                    mf.sharedMesh.Clear();
+                    if (_supportActive[i])
+                    {
+                        _supportActive[i] = false;
+                        _supportGos[i].SetActive(false);
+                    }
                     continue;
+                }
+                if (!_supportActive[i])
+                {
+                    _supportActive[i] = true;
+                    _supportGos[i].SetActive(true);
                 }
                 _pts.Clear();
                 var relay = supportTo != null && i < supportTo.Count && !float.IsNaN(supportTo[i].y);   // 接力：终点是它连着的那座塔
                 _pts.AddRange(PrismFxGeo.Jitter(PrismFxGeo.Line(supportFrom[i] + lift, relay ? supportTo[i] + lift : emit, 10), _rng, px));
-                TeslaFxGeo.Ribbon(mf.sharedMesh, _pts, camPos, supW, supW);
+                TeslaFxGeo.Ribbon(_support[i].sharedMesh, _pts, camPos, supW, supW);
             }
 
-            Flash(_hitFlash, target, 0.35f * bs, 0.95f * fade, rot);
+            Flash(_hitFlash, _hitFlashGo, _hitFlashTr, ref _hitFlashActive, target, 0.35f * bs, 0.95f * fade, rot);
 
-            if (supportCount < 2) return;
+            if (supportCount < 2)
+            {
+                DisableAoE();
+                return;
+            }
             var wp = (phase - ChargeEnd) / WaveSpan;
             if (wp >= 0f && wp <= 1f)
             {
                 var rad = Mathf.Lerp(0.2f, PrismFxGeo.DiffusionRadius, wp);   // 外缘半径 = 当前判定半径
-                _wave.gameObject.SetActive(true);
-                _wave.transform.SetPositionAndRotation(targetFeet + Vector3.up * 0.04f, Quaternion.Euler(90f, 0f, 0f));
-                _wave.transform.localScale = new Vector3(rad * 2f, rad * 2f, 1f);   // Ring 是单位直径网格：缩放 = 直径
-                _wave.sharedMaterial.SetColor("_Color", Alpha(WaveColor, WaveColor.a * (1f - wp)));
+                if (!_waveActive) { _waveActive = true; _waveGo.SetActive(true); }
+                _waveTr.SetPositionAndRotation(targetFeet + Vector3.up * 0.04f, Quaternion.Euler(90f, 0f, 0f));
+                _waveTr.localScale = new Vector3(rad * 2f, rad * 2f, 1f);   // Ring 是单位直径网格：缩放 = 直径
+                _wave.sharedMaterial.SetColor(ColorId, Alpha(WaveColor, WaveColor.a * (1f - wp)));
             }
+            else if (_waveActive)
+            {
+                _waveActive = false;
+                _waveGo.SetActive(false);
+            }
+
             var sp = (phase - ChargeEnd) / ScatterSpan;
-            if (sp < 0f || sp > 1f || diffusionTargets == null) return;
+            if (sp < 0f || sp > 1f || diffusionTargets == null)
+            {
+                DisableScatter();
+                return;
+            }
             var a = 1f - sp;
             var scatterLocal = PrismFxGeo.Width(PrismFxGeo.CoreW * 0.3f, bs);
+            var diffLimit = Mathf.Min(diffusionTargets.Count, _scatter.Length);
+            _activeScatter = diffLimit;
             for (var i = 0; i < _scatter.Length; i++)
             {
-                if (i >= diffusionTargets.Count)
+                if (i >= diffLimit)
                 {
                     _scatter[i].Clear();
-                    _scatterFlash[i].gameObject.SetActive(false);
+                    if (_scatterFlashActive[i])
+                    {
+                        _scatterFlashActive[i] = false;
+                        _scatterFlashGos[i].SetActive(false);
+                    }
                     continue;
                 }
                 var p = diffusionTargets[i];
                 _pts.Clear();
                 _pts.AddRange(PrismFxGeo.Line(target, p, 8));
-                Put(_scatter[i], _pts, scatterLocal * 2.5f, scatterLocal * 1.6f, scatterLocal, a, 1f);
-                Flash(_scatterFlash[i], p, 0.12f, 0.9f * a, rot);
+                _scatter[i].SetActive(true);
+                PutGeometry(_scatter[i], _pts, scatterLocal * 2.5f, scatterLocal * 1.6f, scatterLocal, 1f);
+                Flash(_scatterFlash[i], _scatterFlashGos[i], _scatterFlashTrs[i], ref _scatterFlashActive[i], p, 0.12f, 0.9f * a, rot);
+            }
+            _scatterGlowMat.SetColor(ColorId, Alpha(SupportColor, 0.5f * a));
+            _scatterMidMat.SetColor(ColorId, Alpha(SupportColor, 0.8f * a));
+            _scatterFlashMat.SetColor(ColorId, new Color(1f, 1f, 1f, 0.9f * a));
+        }
+
+        /// <summary>开火中间帧只更颜色与光波尺寸，零网格重建。</summary>
+        public void UpdateFireFade(Vector3 target, Vector3 targetFeet, int supportCount, float phase)
+        {
+            if (!_fireVisible || phase < ChargeEnd) return;
+            var fade = phase <= MainEnd ? 1f : 1f - (phase - MainEnd) / (1f - MainEnd);
+            var lum = 1f + 0.08f * supportCount;
+            _main.GlowMat.SetColor(ColorId, Alpha(GlowColor, Mathf.Min(1f, GlowColor.a * fade * lum)));
+            _main.MidMat.SetColor(ColorId, Alpha(MidColor, Mathf.Min(1f, MidColor.a * fade * lum)));
+            var hitAlpha = 0.95f * fade;
+            if (hitAlpha <= 0.01f)
+            {
+                if (_hitFlashActive) { _hitFlashActive = false; _hitFlashGo.SetActive(false); }
+            }
+            else if (_hitFlashActive)
+            {
+                _hitFlash.sharedMaterial.SetColor(ColorId, new Color(1f, 1f, 1f, hitAlpha));
+            }
+            if (supportCount < 2) return;
+            var wp = (phase - ChargeEnd) / WaveSpan;
+            if (wp >= 0f && wp <= 1f)
+            {
+                var rad = Mathf.Lerp(0.2f, PrismFxGeo.DiffusionRadius, wp);
+                if (!_waveActive) { _waveActive = true; _waveGo.SetActive(true); }
+                _waveTr.SetPositionAndRotation(targetFeet + Vector3.up * 0.04f, Quaternion.Euler(90f, 0f, 0f));
+                _waveTr.localScale = new Vector3(rad * 2f, rad * 2f, 1f);
+                _wave.sharedMaterial.SetColor(ColorId, Alpha(WaveColor, WaveColor.a * (1f - wp)));
+            }
+            else if (_waveActive)
+            {
+                _waveActive = false;
+                _waveGo.SetActive(false);
+            }
+            var sp = (phase - ChargeEnd) / ScatterSpan;
+            if (sp < 0f || sp > 1f)
+            {
+                DisableScatter();
+            }
+            else if (_activeScatter > 0)
+            {
+                var a = 1f - sp;
+                _scatterGlowMat.SetColor(ColorId, Alpha(SupportColor, 0.5f * a));
+                _scatterMidMat.SetColor(ColorId, Alpha(SupportColor, 0.8f * a));
+                _scatterFlashMat.SetColor(ColorId, new Color(1f, 1f, 1f, 0.9f * a));
             }
         }
 
-        /// <summary>全部隐藏（网格原地清空，面片失活）。</summary>
+        /// <summary>全部隐藏（直接失活分组节点，保留网格顶点以复用快路）。</summary>
         public void Hide()
         {
-            _main.Clear();
-            _charge.Clear();
-            _pillar.Clear();
-            for (var i = 0; i < _scatter.Length; i++)
+            _pillarBuilt = false;
+            _mirrorPlaced = false;
+            if (_idleVisible)
             {
-                _scatter[i].Clear();
-                _support[i].sharedMesh.Clear();
-                _scatterFlash[i].gameObject.SetActive(false);
+                _idleVisible = false;
+                _pillar.SetActive(false);
+                _mirrorGlowGo.SetActive(false);
             }
-            _topFlash.gameObject.SetActive(false);
-            _hitFlash.gameObject.SetActive(false);
-            _wave.gameObject.SetActive(false);
-            _mirrorGlow.gameObject.SetActive(false);
+            HideFire();
         }
 
         public void Dispose() => _rig.Dispose();
 
         // ───────────────────────── 内部 ─────────────────────────
 
-        /// <summary>画一条三层直线光束：三层局部宽（随安装缩放，屏幕上不低于最小像素），fade 作用于辉光 / 中带透明度，
-        /// coreFade 作用于核心宽度（核心先收）。</summary>
-        private void Put(PrismFxRig.Elem e, List<Vector3> pts, float glowLocal, float midLocal, float coreLocal,
-            float fade, float coreFade)
+        private void HideFire()
+        {
+            if (!_fireVisible) return;
+            _fireVisible = false;
+            _rig.SetFireActive(false);
+        }
+
+        private void DisableMainElems()
+        {
+            if (_mainActive) { _mainActive = false; _main.SetActive(false); }
+            if (_hitFlashActive) { _hitFlashActive = false; _hitFlashGo.SetActive(false); }
+            for (var i = 0; i < _activeSupport; i++)
+            {
+                if (_supportActive[i]) { _supportActive[i] = false; _supportGos[i].SetActive(false); }
+            }
+            _activeSupport = 0;
+            DisableAoE();
+        }
+
+        private void DisableAoE()
+        {
+            if (_waveActive) { _waveActive = false; _waveGo.SetActive(false); }
+            DisableScatter();
+        }
+
+        private void DisableScatter()
+        {
+            for (var i = 0; i < _activeScatter; i++)
+            {
+                _scatter[i].Clear();
+                if (_scatterFlashActive[i])
+                {
+                    _scatterFlashActive[i] = false;
+                    _scatterFlashGos[i].SetActive(false);
+                }
+            }
+            _activeScatter = 0;
+        }
+
+        private void PutGeometry(PrismFxRig.Elem e, List<Vector3> pts, float glowLocal, float midLocal, float coreLocal,
+            float coreFade)
         {
             var camPos = TeslaFxRig.CamPos();
             var gs = _rig.Width(glowLocal, 8f);
@@ -213,17 +407,30 @@ namespace SurvivalLog.ModShared
             TeslaFxGeo.Ribbon(e.GlowMesh, pts, camPos, gs, gs);
             TeslaFxGeo.Ribbon(e.MidMesh, pts, camPos, ms, ms);
             TeslaFxGeo.Ribbon(e.CoreMesh, pts, camPos, cs, cs);
-            e.GlowMat.SetColor("_Color", Alpha(GlowColor, Mathf.Min(1f, GlowColor.a * fade)));
-            e.MidMat.SetColor("_Color", Alpha(MidColor, Mathf.Min(1f, MidColor.a * fade)));
         }
 
-        private void Flash(MeshRenderer mr, Vector3 at, float diameter, float alpha, Quaternion rot)
+        /// <summary>画一条三层直线光束：三层局部宽（随安装缩放，屏幕上不低于最小像素），fade 作用于辉光 / 中带透明度，
+        /// coreFade 作用于核心宽度（核心先收）。</summary>
+        private void Put(PrismFxRig.Elem e, List<Vector3> pts, float glowLocal, float midLocal, float coreLocal,
+            float fade, float coreFade)
         {
-            if (alpha <= 0.01f) return;
-            mr.gameObject.SetActive(true);
-            mr.transform.SetPositionAndRotation(at, rot);
-            mr.transform.localScale = Vector3.one * diameter;
-            mr.sharedMaterial.SetColor("_Color", new Color(1f, 1f, 1f, alpha));
+            PutGeometry(e, pts, glowLocal, midLocal, coreLocal, coreFade);
+            e.GlowMat.SetColor(ColorId, Alpha(GlowColor, Mathf.Min(1f, GlowColor.a * fade)));
+            e.MidMat.SetColor(ColorId, Alpha(MidColor, Mathf.Min(1f, MidColor.a * fade)));
+        }
+
+        private static void Flash(MeshRenderer mr, GameObject go, Transform tr, ref bool active,
+            Vector3 at, float diameter, float alpha, Quaternion rot)
+        {
+            if (alpha <= 0.01f)
+            {
+                if (active) { active = false; go.SetActive(false); }
+                return;
+            }
+            if (!active) { active = true; go.SetActive(true); }
+            tr.SetPositionAndRotation(at, rot);
+            tr.localScale = Vector3.one * diameter;
+            mr.sharedMaterial.SetColor(ColorId, new Color(1f, 1f, 1f, alpha));
         }
 
         private static Color Alpha(Color c, float a)

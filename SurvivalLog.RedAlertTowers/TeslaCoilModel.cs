@@ -26,7 +26,7 @@ internal static class TeslaCoilModel
 
     private static AssetBundle _bundle;
     private static Texture2D _albedo1, _normal1, _ao1, _albedo2, _ao2;
-    private static Material _urpLit;
+    private static Material _urpLit, _sharedMetalMat, _sharedBodyMat;
     private static bool _loaded, _armed, _loadTraced, _matTraced;
     private static int _spawned;
 
@@ -159,6 +159,8 @@ internal static class TeslaCoilModel
 
     private static void LoadAssets()
     {
+        _sharedMetalMat = null;
+        _sharedBodyMat = null;
         var names = _bundle.GetAllAssetNames();
         for (var i = 0; i < names.Length; i++)
         {
@@ -184,7 +186,12 @@ internal static class TeslaCoilModel
     {
         try
         {
-            if (_urpLit == null || force) _urpLit = FindLit();
+            if (_urpLit == null || force)
+            {
+                _urpLit = FindLit();
+                _sharedMetalMat = null;
+                _sharedBodyMat = null;
+            }
             if (_urpLit == null)
             {
                 if (!_matTraced)
@@ -200,30 +207,36 @@ internal static class TeslaCoilModel
                 var r = rs[i];
                 var oldName = r.sharedMaterial != null ? r.sharedMaterial.name : "";
                 var isMetal = oldName.Contains("Metal") || oldName.Contains("Ball");
-                var m = new Material(_urpLit);
-                var albedo = isMetal ? _albedo2 : _albedo1;
-                var ao = isMetal ? _ao2 : _ao1;
-                if (albedo != null) m.SetTexture("_BaseMap", albedo);
-                if (ao != null)
+                var m = isMetal ? _sharedMetalMat : _sharedBodyMat;
+                if (m == null)
                 {
-                    m.SetTexture("_OcclusionMap", ao);
-                    m.EnableKeyword("_OCCLUSIONMAP");
-                }
-                if (isMetal)
-                {
-                    m.SetColor("_BaseColor", Color.white);
-                    m.SetFloat("_Metallic", 0.70f);
-                    m.SetFloat("_Smoothness", 0.74f);
-                }
-                else
-                {
-                    m.SetColor("_BaseColor", new Color(1.55f, 1.40f, 1.40f));
-                    m.SetFloat("_Metallic", 0.10f);
-                    m.SetFloat("_Smoothness", 0.45f);
-                    if (_normal1 != null)
+                    m = new Material(_urpLit);
+                    var albedo = isMetal ? _albedo2 : _albedo1;
+                    var ao = isMetal ? _ao2 : _ao1;
+                    if (albedo != null) m.SetTexture("_BaseMap", albedo);
+                    if (ao != null)
                     {
-                        m.SetTexture("_BumpMap", _normal1);
-                        m.EnableKeyword("_NORMALMAP");
+                        m.SetTexture("_OcclusionMap", ao);
+                        m.EnableKeyword("_OCCLUSIONMAP");
+                    }
+                    if (isMetal)
+                    {
+                        m.SetColor("_BaseColor", Color.white);
+                        m.SetFloat("_Metallic", 0.70f);
+                        m.SetFloat("_Smoothness", 0.74f);
+                        _sharedMetalMat = m;
+                    }
+                    else
+                    {
+                        m.SetColor("_BaseColor", new Color(1.55f, 1.40f, 1.40f));
+                        m.SetFloat("_Metallic", 0.10f);
+                        m.SetFloat("_Smoothness", 0.45f);
+                        if (_normal1 != null)
+                        {
+                            m.SetTexture("_BumpMap", _normal1);
+                            m.EnableKeyword("_NORMALMAP");
+                        }
+                        _sharedBodyMat = m;
                     }
                 }
                 r.sharedMaterial = m;

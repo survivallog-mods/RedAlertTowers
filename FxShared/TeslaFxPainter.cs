@@ -17,6 +17,8 @@ namespace SurvivalLog.ModShared
 
         private const int IdleSlots = 5;
         private const float HalfPi = Mathf.PI * 0.5f;
+        private static readonly int ColorId = Shader.PropertyToID("_Color");
+        private static readonly float[] IdleAlphas = { 0.55f, 0.55f, 0.45f, 0.40f, 0.35f };
 
         private readonly TeslaFxRig _rig;
         private readonly TeslaFxRig.Elem[] _idle = new TeslaFxRig.Elem[IdleSlots];
@@ -24,30 +26,54 @@ namespace SurvivalLog.ModShared
         private readonly TeslaFxRig.Elem[] _chain = new TeslaFxRig.Elem[MaxChain];
         private readonly TeslaFxRig.Elem[] _hitArc = new TeslaFxRig.Elem[MaxChain];
         private readonly MeshRenderer[] _hitDiscs = new MeshRenderer[MaxChain];
+        private readonly GameObject[] _hitDiscGos = new GameObject[MaxChain];
+        private readonly Transform[] _hitDiscTrs = new Transform[MaxChain];
+        private readonly bool[] _hitDiscActive = new bool[MaxChain];
         private readonly MeshRenderer _ballFlash, _bodyFlash, _ballHalo;
+        private readonly GameObject _ballHaloGo, _ballFlashGo, _bodyFlashGo;
+        private readonly Transform _ballHaloTr;
+        private readonly Material _chainGlowMat;
+        private bool _boltVisible = true, _ballHaloActive, _ballFlashActive, _bodyFlashActive;
+        private float _lastBallFlash = -1f, _lastBodyFlash = -1f;
 
         public TeslaFxPainter(Transform model, Material band, Material core, Material glow, Material disc)
         {
             var r = _rig = new TeslaFxRig(model, band, core, glow, disc);
             for (var i = 0; i < IdleSlots; i++)
-                _idle[i] = r.NewElem("Idle" + i, r.ArcBand, r.ArcCore, true);
-            _bolt = r.NewElem("Bolt", r.Band, r.Core, true);
-            _branch0 = r.NewElem("Branch0", r.Band, r.Core, false);
-            _branch1 = r.NewElem("Branch1", r.Band, r.Core, false);
+            {
+                _idle[i] = r.NewElemWithMat("Idle" + i, r.ArcBand, r.ArcCore,
+                    TeslaFxRig.SharedIdleGlow(glow, i, IdleAlphas[i]), false);
+                _idle[i].LastGlow = IdleAlphas[i];
+            }
+            _bolt = r.NewElemWithMat("Bolt", r.Band, r.Core, r.NewOwnedGlow(1f), true);
+            _branch0 = r.NewElem("Branch0", r.Band, r.Core, false, true);
+            _branch1 = r.NewElem("Branch1", r.Band, r.Core, false, true);
+            _chainGlowMat = r.NewOwnedGlow(1f);
             for (var i = 0; i < MaxChain; i++)
             {
-                _chain[i] = r.NewElem("Chain" + i, r.Band, r.Core, true);
-                _hitArc[i] = r.NewElem("HitArc" + i, r.Band, r.Core, false);
+                _chain[i] = r.NewElemWithMat("Chain" + i, r.Band, r.Core, _chainGlowMat, true);
+                _hitArc[i] = r.NewElem("HitArc" + i, r.Band, r.Core, false, true);
             }
 
-            var discMesh = TeslaFxMeshes.Disc(8, 40);
-            for (var i = 0; i < MaxChain; i++) _hitDiscs[i] = r.NewDisc("HitDisc" + i, discMesh, r.Hit);
-            _ballHalo = r.NewDisc("BallHalo", discMesh, r.Halo);   // 面片在球心，被球体挡住中间，只露出外圈
-            _ballFlash = r.NewShell("BallFlash", TeslaFxMeshes.Sphere(28, 16),
+            var discMesh = TeslaFxMeshes.SharedDisc8x40();
+            for (var i = 0; i < MaxChain; i++)
+            {
+                var mr = _hitDiscs[i] = r.NewDisc("HitDisc" + i, discMesh, r.Hit, true);
+                _hitDiscGos[i] = mr.gameObject;
+                _hitDiscTrs[i] = mr.transform;
+            }
+            _ballHalo = r.NewDisc("BallHalo", discMesh, r.Halo, true);   // 面片在球心，被球体挡住中间，只露出外圈
+            _ballHaloGo = _ballHalo.gameObject;
+            _ballHaloTr = _ballHalo.transform;
+            _ballFlash = r.NewShell("BallFlash", TeslaFxMeshes.SharedSphere28x16(),
                 new Vector3(0f, TeslaFxGeo.BallY, 0f), Vector3.one * TeslaFxGeo.BallR, r.BallFlash);
-            _bodyFlash = r.NewShell("BodyFlash", TeslaFxMeshes.Cylinder(28),
+            _ballFlashGo = _ballFlash.gameObject;
+            _ballFlashGo.SetActive(false);
+            _bodyFlash = r.NewShell("BodyFlash", TeslaFxMeshes.SharedCylinder28(),
                 new Vector3(0f, TeslaFxGeo.BodyY, 0f),
                 new Vector3(TeslaFxGeo.BodyR, TeslaFxGeo.BodyH, TeslaFxGeo.BodyR), r.BodyFlash);
+            _bodyFlashGo = _bodyFlash.gameObject;
+            _bodyFlashGo.SetActive(false);
             Hide();
         }
 
@@ -71,12 +97,13 @@ namespace SurvivalLog.ModShared
                 DrawArcs(new System.Random(seed * 131 + 7), t, 0f);
                 return;
             }
+            _boltVisible = true;
+            _rig.SetFireActive(true);
             var rng = new System.Random(seed * 7919 + 13);
             DrawArcs(new System.Random(seed * 131 + 7), t, 0.5f);   // 放电时弧比待机强、比警戒少，免得糊成一团
             var model = _rig.Model;
             var scale = model.lossyScale.y;
-            var cam = TeslaFxRig.ActiveCamera();
-            var rot = cam != null ? cam.transform.rotation : Quaternion.identity;
+            var rot = TeslaFxRig.CamRot();
             var ball = model.TransformPoint(new Vector3(0f, TeslaFxGeo.BallY, 0f));
             var first = chain[0];
             var dir = (first - ball).normalized;
@@ -105,34 +132,78 @@ namespace SurvivalLog.ModShared
                 Put(_chain[i - 1], TeslaFxGeo.Bolt(rng, chain[i - 1], chain[i], 5, 0.22f), 0.18f, 0.13f, 0.4f * intensity, 0.42f);
             for (var i = chain.Count - 1; i < MaxChain; i++) _chain[i].Clear();
 
-            var c = _rig.Hit.GetColor("_Color");
+            var c = _rig.Hit.GetColor(ColorId);
             c.a = 0.6f * intensity;
-            _rig.Hit.SetColor("_Color", c);
+            _rig.Hit.SetColor(ColorId, c);
             for (var i = 0; i < MaxChain; i++)
             {
-                var mr = _hitDiscs[i];
                 if (i >= chain.Count)
                 {
-                    mr.gameObject.SetActive(false);
+                    if (_hitDiscActive[i])
+                    {
+                        _hitDiscActive[i] = false;
+                        _hitDiscGos[i].SetActive(false);
+                    }
                     _hitArc[i].Clear();
                     continue;
                 }
                 var loop = TeslaFxCoilArcs.Loop(rng, 6, 0.42f * scale, 0f, 0.34f * scale, 0.25f, 1.5f, 0.9f);
                 for (var k = 0; k < loop.Count; k++) loop[k] += chain[i];
                 Put(_hitArc[i], loop, 0.06f, 0.06f, 0.3f * intensity, 0.4f);
-                mr.gameObject.SetActive(true);
-                mr.transform.position = chain[i];
-                mr.transform.rotation = rot;
-                mr.transform.localScale = Vector3.one * (TeslaFxGeo.Range(rng, 1.3f, 1.8f) * scale);
+                if (!_hitDiscActive[i])
+                {
+                    _hitDiscActive[i] = true;
+                    _hitDiscGos[i].SetActive(true);
+                }
+                _hitDiscTrs[i].SetPositionAndRotation(chain[i], rot);
+                _hitDiscTrs[i].localScale = Vector3.one * (TeslaFxGeo.Range(rng, 1.3f, 1.8f) * scale);
             }
 
             SetFlash(0.95f * intensity, 0.50f * intensity);
-            c = _rig.Halo.GetColor("_Color");
+            c = _rig.Halo.GetColor(ColorId);
             c.a = 0.6f * intensity;
-            _rig.Halo.SetColor("_Color", c);
-            _ballHalo.gameObject.SetActive(true);
-            _ballHalo.transform.SetPositionAndRotation(ball, rot);
-            _ballHalo.transform.localScale = Vector3.one * (TeslaFxGeo.BallR * scale * 3.2f);
+            _rig.Halo.SetColor(ColorId, c);
+            if (!_ballHaloActive)
+            {
+                _ballHaloActive = true;
+                _ballHaloGo.SetActive(true);
+            }
+            _ballHaloTr.SetPositionAndRotation(ball, rot);
+            _ballHaloTr.localScale = Vector3.one * (TeslaFxGeo.BallR * scale * 3.2f);
+        }
+
+        /// <summary>同随机种子的中间帧只调强弱：更新材质透明度，零网格重建。</summary>
+        public void UpdateFireIntensity(float intensity)
+        {
+            if (!_boltVisible) return;
+            if (intensity <= 0.01f)
+            {
+                HideBolt();
+                SetFlash(0f, 0f);
+                return;
+            }
+            var hc = _rig.Hit.GetColor(ColorId);
+            hc.a = 0.6f * intensity;
+            _rig.Hit.SetColor(ColorId, hc);
+            var lc = _rig.Halo.GetColor(ColorId);
+            lc.a = 0.6f * intensity;
+            _rig.Halo.SetColor(ColorId, lc);
+            SetFlash(0.95f * intensity, 0.50f * intensity);
+
+            var bg = _rig.GlowColor;
+            bg.a = 0.55f * intensity;
+            if (Mathf.Abs(bg.a - _bolt.LastGlow) > 1e-4f)
+            {
+                _bolt.LastGlow = bg.a;
+                _bolt.GlowMat.SetColor(ColorId, bg);
+            }
+            var cg = _rig.GlowColor;
+            cg.a = 0.4f * intensity;
+            if (Mathf.Abs(cg.a - _chain[0].LastGlow) > 1e-4f)
+            {
+                _chainGlowMat.SetColor(ColorId, cg);
+                for (var i = 0; i < MaxChain; i++) _chain[i].LastGlow = cg.a;
+            }
         }
 
         /// <summary>全部隐藏。</summary>
@@ -203,22 +274,55 @@ namespace SurvivalLog.ModShared
 
         private void HideBolt()
         {
-            _bolt.Clear();
-            _branch0.Clear();
-            _branch1.Clear();
-            for (var i = 0; i < MaxChain; i++)
-            {
-                _chain[i].Clear();
-                _hitArc[i].Clear();
-                _hitDiscs[i].gameObject.SetActive(false);
-            }
-            _ballHalo.gameObject.SetActive(false);
+            if (!_boltVisible) return;
+            _boltVisible = false;
+            _rig.SetFireActive(false);
         }
 
         private void SetFlash(float ball, float body)
         {
-            _rig.BallFlash.SetColor("_Color", new Color(1f, 1f, 1f, ball));
-            _rig.BodyFlash.SetColor("_Color", new Color(0.88f, 0.94f, 1f, body));
+            if (ball <= 0.01f)
+            {
+                if (_ballFlashActive)
+                {
+                    _ballFlashActive = false;
+                    _ballFlashGo.SetActive(false);
+                }
+            }
+            else
+            {
+                if (!_ballFlashActive)
+                {
+                    _ballFlashActive = true;
+                    _ballFlashGo.SetActive(true);
+                }
+                if (Mathf.Abs(ball - _lastBallFlash) > 1e-3f)
+                {
+                    _lastBallFlash = ball;
+                    _rig.BallFlash.SetColor(ColorId, new Color(1f, 1f, 1f, ball));
+                }
+            }
+            if (body <= 0.01f)
+            {
+                if (_bodyFlashActive)
+                {
+                    _bodyFlashActive = false;
+                    _bodyFlashGo.SetActive(false);
+                }
+            }
+            else
+            {
+                if (!_bodyFlashActive)
+                {
+                    _bodyFlashActive = true;
+                    _bodyFlashGo.SetActive(true);
+                }
+                if (Mathf.Abs(body - _lastBodyFlash) > 1e-3f)
+                {
+                    _lastBodyFlash = body;
+                    _rig.BodyFlash.SetColor(ColorId, new Color(0.88f, 0.94f, 1f, body));
+                }
+            }
         }
 
         /// <summary>锚点慢漂移：括号弧的根在环组轮廓两侧缓慢游走=「绕着爬」。</summary>
@@ -235,19 +339,22 @@ namespace SurvivalLog.ModShared
             var cam = TeslaFxRig.CamPos();
             var ws = _rig.Width(wStart);
             var we = _rig.Width(wEnd);
-            e.Band.sharedMesh = TeslaFxGeo.Ribbon(e.Band.sharedMesh, pts, cam, ws, we);
-            e.Core.sharedMesh = TeslaFxGeo.Ribbon(e.Core.sharedMesh, pts, cam, ws * core, we * core);
-            if (e.Glow == null) return;
-            if (glow <= 0f)
+            TeslaFxGeo.Ribbon(e.BandMesh, pts, cam, ws, we);
+            TeslaFxGeo.Ribbon(e.CoreMesh, pts, cam, ws * core, we * core);
+            var hasGlow = e.GlowMesh != null && glow > 0f;
+            if (hasGlow)
             {
-                e.Glow.sharedMesh = null;
-                return;
+                if (Mathf.Abs(glow - e.LastGlow) > 1e-4f)
+                {
+                    e.LastGlow = glow;
+                    var c = _rig.GlowColor;
+                    c.a = glow;
+                    e.GlowMat.SetColor(ColorId, c);
+                }
+                TeslaFxGeo.Ribbon(e.GlowMesh, pts, cam,
+                    ws * TeslaFxRig.GlowRatio, we * TeslaFxRig.GlowRatio);
             }
-            var c = _rig.GlowColor;
-            c.a = glow;
-            e.GlowMat.SetColor("_Color", c);
-            e.Glow.sharedMesh = TeslaFxGeo.Ribbon(e.Glow.sharedMesh, pts, cam,
-                ws * TeslaFxRig.GlowRatio, we * TeslaFxRig.GlowRatio);
+            e.SetActive(true, hasGlow);
         }
     }
 }

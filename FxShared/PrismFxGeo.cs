@@ -85,6 +85,10 @@ namespace SurvivalLog.ModShared
 
         /// <summary>冲击光波：直径 1 的环，顶点色 alpha 以 innerRatio 为峰、向内外各 RingHalfWidth 线性衰减到 0（中心与外缘全透明）。
         /// 结构同 TeslaFxMeshes.Disc（中心扇 + rings−1 层四边条，半径均匀）：顶点 1 + rings×seg，三角形索引 (seg + (rings−1)×seg×2)×3。</summary>
+        private static Mesh _ring16x40;
+
+        public static Mesh SharedRing16x40() => _ring16x40 != null ? _ring16x40 : (_ring16x40 = Ring(16, 40, 0.88f));
+
         public static Mesh Ring(int rings, int seg, float innerRatio)
         {
             var verts = new List<Vector3>();
