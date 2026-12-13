@@ -15,11 +15,11 @@ internal static class NuclearReactor
     internal const int Id = NuclearFuelMath.Id;
     internal static readonly ModDevices.Def Def = new ModDevices.Def(Id, "ra_nuclear_reactor.png");
 
-    /// <summary>配方材料：核心芯片 9009×3 + 集成电路 20371×12 + 电线 20372×6 + 钢化玻璃 20312×6（共 27 件、42 格）。</summary>
+    /// <summary>配方材料：核心芯片 9009×3 + 集成电路 20371×6 + 电线 20372×6 + 钢化玻璃 20312×6（共 21 件）。</summary>
     internal static readonly int[] Materials =
     {
         9009, 9009, 9009,
-        20371, 20371, 20371, 20371, 20371, 20371, 20371, 20371, 20371, 20371, 20371, 20371,
+        20371, 20371, 20371, 20371, 20371, 20371,
         20372, 20372, 20372, 20372, 20372, 20372,
         20312, 20312, 20312, 20312, 20312, 20312
     };
