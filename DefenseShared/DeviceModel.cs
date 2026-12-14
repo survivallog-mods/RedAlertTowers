@@ -39,6 +39,7 @@ internal static class DeviceModel
     }
 
     private static readonly string[] StateGroups = { "State01", "State02", "State03", "State04", "StateBroken" };
+    private static readonly System.Collections.Generic.Dictionary<string, int> SweepTraced = new();
 
     /// <summary>供给实例收口：状态组 → 罩体碰撞体 → 根组件与锚点 → 全链清扫（剥子件碰撞体 + 层镜像）。
     /// 返回契约摘要（trace 用），added=true 表示本次补了件。要在挂特效之前调用：ModelAnimator.Renderers 取的是调用当时激活的渲染器清单。</summary>
@@ -104,9 +105,22 @@ internal static class DeviceModel
                     layerFixed++;
                 }
             }
-            if (traceAlways || stripped > 0 || layerFixed > 0)
+            if (stripped > 0)
+            {
                 DefenseHost.Trace?.Invoke("[Device] sweep: stripped=" + stripped
                                            + " layerFixed=" + layerFixed + " on " + tag);
+            }
+            else if (traceAlways || layerFixed > 0)
+            {
+                var key = tag ?? "";
+                SweepTraced.TryGetValue(key, out var seen);
+                if (seen < 3)
+                {
+                    SweepTraced[key] = seen + 1;
+                    DefenseHost.Trace?.Invoke("[Device] sweep: stripped=" + stripped
+                                               + " layerFixed=" + layerFixed + " on " + tag);
+                }
+            }
         }
         catch (Exception e) { DefenseHost.Trace?.Invoke("[Device] sweep: " + e.Message + " on " + tag); }
         return stripped;

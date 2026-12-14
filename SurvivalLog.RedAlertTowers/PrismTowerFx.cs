@@ -78,6 +78,7 @@ internal sealed class PrismTowerFx : MonoBehaviour
                 return;
             }
             _rig = FindDeep(_model, "MirrorRig");
+            if (TeslaFxRig.CameraProvider == null) TeslaFxRig.CameraProvider = TeslaCoilFx.ResolveMainCamera;
             _painter = new PrismFxPainter(_model, core, glow, ring);
             if (!_instances.Contains(this)) _instances.Add(this);
             if (!_subscribed)

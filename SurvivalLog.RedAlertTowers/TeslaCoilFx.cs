@@ -49,18 +49,21 @@ internal sealed class TeslaCoilFx : MonoBehaviour
     private Transform _model;
     private TeslaFxPainter _painter;
     private FxState _state = FxState.Idle;
-    private float _stateT, _scanTimer, _idleTimer, _t, _ft, _seed, _alert;
+    private float _stateT, _scanTimer, _t, _ft, _seed, _alert;
     private readonly List<Vector3> _hits = new();
     private readonly List<Vector3> _chain = new();
-    private bool _syncFire, _ready, _hasTarget;
+    private bool _syncFire, _ready, _hasTarget, _visible = true;
     private int _errCount;
     private int _lastFireSeed = int.MinValue;
+    private int _lastIdleTick = int.MinValue;
     private long _boundId;
     private int _slot;
     private Vector3 _cachedPos;
     private int _posWarmup;
 
     private static int _nextSlot;
+    private static int _fireFrame = -1, _prevFiringCount, _curFiringCount;
+    private static bool _camTraced;
     private static readonly List<TeslaCoilFx> _instances = new();
     private static readonly Dictionary<long, TeslaCoilFx> _byId = new();
     private static string _routeWorldKey;
@@ -87,6 +90,7 @@ internal sealed class TeslaCoilFx : MonoBehaviour
                       + " core=" + (core != null) + " disc=" + (disc != null));
                 return;
             }
+            if (TeslaFxRig.CameraProvider == null) TeslaFxRig.CameraProvider = ResolveMainCamera;
             _painter = new TeslaFxPainter(_model, band, core, glow, disc);
             if (!_instances.Contains(this)) _instances.Add(this);
             if (!_subscribed)
@@ -96,13 +100,28 @@ internal sealed class TeslaCoilFx : MonoBehaviour
             }
             _painter.Hide();
             _slot = _nextSlot++;
-            _idleTimer = (_slot % 5) * 0.017f;
+            _lastIdleTick = int.MinValue;
+            _visible = true;
             _cachedPos = _model.position;
             _posWarmup = 3;
             _ready = true;
-            Trace("[TeslaFx] init ok pos=" + _cachedPos + " scale=" + _model.lossyScale.y);
+            if (_nextSlot <= 3)
+                Trace("[TeslaFx] init ok pos=" + _cachedPos + " scale=" + _model.lossyScale.y);
         }
         catch (Exception e) { Trace("[TeslaFx] init: " + e.Message); }
+    }
+
+    public void OnEnable()
+    {
+        _lastIdleTick = int.MinValue;
+        _lastFireSeed = int.MinValue;
+    }
+
+    public void OnDisable()
+    {
+        if (!_ready || _painter == null) return;
+        _visible = false;
+        _painter.SetVisible(false);
     }
 
     public void Update()
@@ -129,53 +148,96 @@ internal sealed class TeslaCoilFx : MonoBehaviour
             }
             _alert += ((_hasTarget ? 1f : 0f) - _alert) * Mathf.Clamp01(udt * 6f);
 
+            var frame = Time.frameCount;
+            if (frame != _fireFrame)
+            {
+                _fireFrame = frame;
+                _prevFiringCount = _curFiringCount;
+                _curFiringCount = 0;
+            }
+
             // 只跟设备真实开火（与伤害同帧，链电已在事件里按实际受击清单建好）；冷却期的事件丢弃（设备间隔 2.2s 远大于整轮 0.6s）
             if (_syncFire && _state != FxState.Fire) Enter(FxState.Fire);
             _syncFire = false;
 
+            if (_state != FxState.Idle) _curFiringCount++;
+            var vis = _state == FxState.Idle
+                ? TeslaFxRig.IsInView(_cachedPos + Vector3.up * 1.3f, 0.35f)
+                : IsFireInView();
+            if (!_camTraced && _posWarmup == 0)
+            {
+                _camTraced = true;
+                var c = TeslaFxRig.ActiveCamera();
+                Trace("[TeslaFx] cam=" + (c != null ? c.name + " depth=" + c.depth + " ortho=" + c.orthographic + " mask=0x" + c.cullingMask.ToString("X") : "null")
+                      + " pos=" + _cachedPos + " vis=" + vis);
+            }
+            if (vis != _visible)
+            {
+                _visible = vis;
+                _painter.SetVisible(vis);
+                if (vis)
+                {
+                    _lastIdleTick = int.MinValue;
+                    _lastFireSeed = int.MinValue;
+                }
+            }
+
+            var reduced = _prevFiringCount > 12;
             switch (_state)
             {
                 case FxState.Fire:
                 {
-                    var intensity = Mathf.Clamp01(_stateT / 0.05f);
-                    var seed = (int)(_ft / 0.04f);
-                    if (seed != _lastFireSeed)
+                    if (_visible)
                     {
-                        _lastFireSeed = seed;
-                        _painter.DrawFire(_chain, seed, _t, intensity);
-                    }
-                    else
-                    {
-                        _painter.UpdateFireIntensity(intensity);
+                        var intensity = Mathf.Clamp01(_stateT / 0.05f);
+                        var seed = (int)(_ft / 0.04f);
+                        if (seed != _lastFireSeed)
+                        {
+                            _lastFireSeed = seed;
+                            _painter.DrawFire(_chain, seed, _t, intensity, reduced);
+                        }
+                        else
+                        {
+                            _painter.UpdateFireIntensity(intensity);
+                        }
                     }
                     if (_stateT >= FireTime) Enter(FxState.Cooldown);
                     break;
                 }
                 case FxState.Cooldown:
                 {
-                    var intensity = Mathf.Clamp01(1f - _stateT / CooldownTime);
-                    var seed = (int)(_ft / 0.04f);
-                    if (seed != _lastFireSeed)
+                    if (_visible)
                     {
-                        _lastFireSeed = seed;
-                        _painter.DrawFire(_chain, seed, _t, intensity);
-                    }
-                    else
-                    {
-                        _painter.UpdateFireIntensity(intensity);
+                        var intensity = Mathf.Clamp01(1f - _stateT / CooldownTime);
+                        var seed = (int)(_ft / 0.04f);
+                        if (seed != _lastFireSeed)
+                        {
+                            _lastFireSeed = seed;
+                            _painter.DrawFire(_chain, seed, _t, intensity, reduced);
+                        }
+                        else
+                        {
+                            _painter.UpdateFireIntensity(intensity);
+                        }
                     }
                     if (_stateT >= CooldownTime) Enter(FxState.Idle);
                     break;
                 }
                 default:
-                    _idleTimer -= udt;
-                    if (_idleTimer <= 0f)
+                {
+                    if (!_visible) break;
+                    var count = _instances.Count;
+                    var interval = count <= 16 ? 0.085f : count <= 32 ? 0.11f : 0.135f;
+                    var phase = (_slot & 7) * (interval * 0.125f);
+                    var tick = (int)((_t + phase) / interval);
+                    if (tick != _lastIdleTick)
                     {
-                        _idleTimer = 0.085f;      // 12Hz 错峰重抖形
+                        _lastIdleTick = tick;
                         _seed++;
                         _painter.DrawIdle((int)_seed, _t, _alert);
                     }
                     break;
+                }
             }
         }
         catch (Exception e)
@@ -184,12 +246,30 @@ internal sealed class TeslaCoilFx : MonoBehaviour
         }
     }
 
+    internal static Camera ResolveMainCamera()
+    {
+        try
+        {
+            if (!BaseSingleton<BattleShowWorld>.IsInstanceCreated) return null;
+            return BaseSingleton<BattleShowWorld>.Instance?._CameraManager?.main;
+        }
+        catch { return null; }
+    }
+
+    private bool IsFireInView()
+    {
+        if (TeslaFxRig.IsInView(_cachedPos + Vector3.up * 1.3f, 0.45f)) return true;
+        for (var i = 0; i < _chain.Count; i++)
+            if (TeslaFxRig.IsInView(_chain[i], 0.35f)) return true;
+        return false;
+    }
+
     private void Enter(FxState s)
     {
         _state = s;
         _stateT = 0f;
         if (s == FxState.Fire) _lastFireSeed = int.MinValue;
-        if (s == FxState.Idle) _idleTimer = 0f;    // 回待机立即画，不留空窗
+        if (s == FxState.Idle) _lastIdleTick = int.MinValue;    // 回待机立即画，不留空窗
     }
 
     private static void DispatchCoilFired(long furnitureId, IReadOnlyList<long> ids, IReadOnlyList<Vector3> pos)
@@ -200,6 +280,8 @@ internal sealed class TeslaCoilFx : MonoBehaviour
         {
             _routeWorldKey = wk;
             _byId.Clear();
+            for (var i = _instances.Count - 1; i >= 0; i--)
+                if (_instances[i] == null || !_instances[i]._ready) _instances.RemoveAt(i);
         }
         if (!_byId.TryGetValue(furnitureId, out var fx) || fx == null || !fx._ready)
         {
@@ -363,7 +445,7 @@ internal sealed class TeslaCoilFx : MonoBehaviour
         }
     }
 
-    private void OnDestroy()
+    public void OnDestroy()
     {
         _instances.Remove(this);
         if (_boundId != 0 && _byId.TryGetValue(_boundId, out var cur) && cur == this) _byId.Remove(_boundId);

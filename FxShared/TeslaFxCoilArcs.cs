@@ -34,32 +34,47 @@ namespace SurvivalLog.ModShared
             int mids, float rMin, float rMax, float yLow, float yHigh)
         {
             var pts = new List<Vector3>(mids + 2);
-            pts.Add(RingPoint(a0, yA, 1.0f));
+            var f = new TeslaFxGeo.FastRng(rng.Next());
+            StackArcInto(ref f, a0, span, yA, yB, mids, rMin, rMax, yLow, yHigh, pts);
+            return pts;
+        }
+
+        public static void StackArcInto(ref TeslaFxGeo.FastRng rng, float a0, float span, float yA, float yB,
+            int mids, float rMin, float rMax, float yLow, float yHigh, List<Vector3> dst)
+        {
+            dst.Clear();
+            dst.Add(RingPoint(a0, yA, 1.0f));
             for (var i = 1; i <= mids; i++)
             {
-                var a = a0 + span * ((float)i / (mids + 1) + TeslaFxGeo.Range(rng, -0.12f, 0.12f));
-                pts.Add(RingPoint(a, TeslaFxGeo.Range(rng, yLow, yHigh), TeslaFxGeo.Range(rng, rMin, rMax)));
+                var a = a0 + span * ((float)i / (mids + 1) + rng.Range(-0.12f, 0.12f));
+                dst.Add(RingPoint(a, rng.Range(yLow, yHigh), rng.Range(rMin, rMax)));
             }
-            pts.Add(RingPoint(a0 + span, yB, 1.0f));
-            return pts;
+            dst.Add(RingPoint(a0 + span, yB, 1.0f));
         }
 
         /// <summary>球下短弧：自环组顶前缘向上蹿到球底附近（RA2 待机帧里偶发的一条）。</summary>
         public static List<Vector3> StemArc(System.Random rng, float a, int mids)
         {
             var pts = new List<Vector3>(mids + 2);
-            pts.Add(RingPoint(a, StackTop - 0.04f, 1.0f));
+            var f = new TeslaFxGeo.FastRng(rng.Next());
+            StemArcInto(ref f, a, mids, pts);
+            return pts;
+        }
+
+        public static void StemArcInto(ref TeslaFxGeo.FastRng rng, float a, int mids, List<Vector3> dst)
+        {
+            dst.Clear();
+            dst.Add(RingPoint(a, StackTop - 0.04f, 1.0f));
             for (var i = 1; i <= mids; i++)
             {
                 var t = (float)i / (mids + 1);
                 var y = Mathf.Lerp(StackTop, TeslaFxGeo.BallY - 0.5f, t);
-                var r = Mathf.Lerp(0.52f, 0.2f, t) + TeslaFxGeo.Range(rng, 0.05f, 0.3f);
-                var aa = a + TeslaFxGeo.Range(rng, -0.7f, 0.7f);
-                pts.Add(new Vector3(Mathf.Cos(aa) * r, y, Mathf.Sin(aa) * r));
+                var r = Mathf.Lerp(0.52f, 0.2f, t) + rng.Range(0.05f, 0.3f);
+                var aa = a + rng.Range(-0.7f, 0.7f);
+                dst.Add(new Vector3(Mathf.Cos(aa) * r, y, Mathf.Sin(aa) * r));
             }
-            var ae = a + TeslaFxGeo.Range(rng, -0.5f, 0.5f);
-            pts.Add(new Vector3(Mathf.Cos(ae) * 0.2f, TeslaFxGeo.BallY - 0.5f, Mathf.Sin(ae) * 0.2f));
-            return pts;
+            var ae = a + rng.Range(-0.5f, 0.5f);
+            dst.Add(new Vector3(Mathf.Cos(ae) * 0.2f, TeslaFxGeo.BallY - 0.5f, Mathf.Sin(ae) * 0.2f));
         }
 
         /// <summary>闭合锯齿环（绕某点的水平环，半径/高度强抖动，棱上按概率补内凹/外凸小折点），末点=首点。
@@ -91,6 +106,38 @@ namespace SurvivalLog.ModShared
             }
             pts.Add(pts[0]);
             return pts;
+        }
+
+        /// <summary>闭合锯齿环（固定点数 n*2 无 GC 复用版）：每条边恒补中点，保证 Mesh 顶点数恒定不触发 Clear。</summary>
+        public static void LoopInto(ref TeslaFxGeo.FastRng rng, int n, float radius, float yCenter,
+            float yJitter, float rMin, float rMax, float zig, List<Vector3> dst)
+        {
+            dst.Clear();
+            var phase = rng.Range(0f, Mathf.PI * 2f);
+            for (var i = 0; i < n; i++)
+            {
+                var a = phase + i * Mathf.PI * 2f / n + rng.Range(-0.38f, 0.38f);
+                var r = radius * rng.Range(rMin, rMax);
+                var cur = new Vector3(Mathf.Cos(a) * r, yCenter + rng.Range(-yJitter, yJitter), Mathf.Sin(a) * r);
+                if (i > 0)
+                {
+                    var m = (dst[dst.Count - 1] + cur) * 0.5f;
+                    if (rng.Next01() < zig)
+                    {
+                        var mr = Mathf.Sqrt(m.x * m.x + m.z * m.z);
+                        var push = radius * rng.Range(0.10f, 0.22f) * (rng.Next01() < 0.5f ? -1f : 1f);
+                        if (mr > 1e-4f)
+                        {
+                            m.x += m.x / mr * push;
+                            m.z += m.z / mr * push;
+                        }
+                        m.y += rng.Range(-yJitter, yJitter) * 0.6f;
+                    }
+                    dst.Add(m);
+                }
+                dst.Add(cur);
+            }
+            dst.Add(dst[0]);
         }
     }
 }

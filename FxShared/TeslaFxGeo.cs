@@ -1,6 +1,9 @@
 using System;
 using System.Collections.Generic;
 using UnityEngine;
+#if !UNITY_EDITOR
+using Il2CppInterop.Runtime.InteropTypes.Arrays;
+#endif
 
 namespace SurvivalLog.ModShared
 {
@@ -19,16 +22,46 @@ namespace SurvivalLog.ModShared
         public const float BodyH = 1.25f;
         public const float BodyR = 0.35f;
 
+        /// <summary>无 GC 分配的轻量 xorshift32 伪随机数（热路径替代 System.Random）。</summary>
+        public struct FastRng
+        {
+            private uint _s;
+
+            public FastRng(int seed)
+            {
+                _s = (uint)seed;
+                if (_s == 0u) _s = 0x9E3779B9u;
+            }
+
+            private uint NextU32()
+            {
+                var x = _s;
+                x ^= x << 13;
+                x ^= x >> 17;
+                x ^= x << 5;
+                _s = x;
+                return x;
+            }
+
+            public float Next01() => (NextU32() >> 8) * (1f / 16777216f);
+
+            public float Range(float a, float b) => a + (b - a) * Next01();
+
+            public int Next(int max) => max > 0 ? (int)(NextU32() % (uint)max) : 0;
+
+            public int Next(int min, int max) => max > min ? min + Next(max - min) : min;
+        }
+
         public static float Range(System.Random rng, float a, float b)
         {
             return a + (b - a) * (float)rng.NextDouble();
         }
 
-        /// <summary>折线细化：每段三等分，两个内分点沿垂直于该段的方向随机位移——给折线加小尺度锯齿
-        ///（像素闪电的毛刺感），否则是干净的几何多边形。</summary>
-        public static List<Vector3> Roughen(System.Random rng, List<Vector3> pts, float amp)
+        /// <summary>折线细化（无 GC 复用缓冲版）：每段三等分，内分点沿垂直方向随机位移。</summary>
+        public static void RoughenInto(ref FastRng rng, List<Vector3> pts, float amp, List<Vector3> dst)
         {
-            var o = new List<Vector3>(pts.Count * 3);
+            dst.Clear();
+            if (pts == null || pts.Count == 0) return;
             for (var i = 0; i < pts.Count - 1; i++)
             {
                 var p = pts[i];
@@ -39,11 +72,55 @@ namespace SurvivalLog.ModShared
                 if (p1.sqrMagnitude < 1e-4f) p1 = Vector3.Cross(dir, Vector3.right);
                 p1.Normalize();
                 var p2 = Vector3.Cross(dir, p1).normalized;
-                o.Add(p);
+                dst.Add(p);
                 for (var k = 1; k <= 2; k++)
-                    o.Add(p + d * (k / 3f) + p1 * Range(rng, -amp, amp) + p2 * Range(rng, -amp, amp));
+                    dst.Add(p + d * (k / 3f) + p1 * rng.Range(-amp, amp) + p2 * rng.Range(-amp, amp));
             }
-            o.Add(pts[pts.Count - 1]);
+            dst.Add(pts[pts.Count - 1]);
+        }
+
+        /// <summary>闪电折线 a→b（无 GC 复用缓冲版）：结果最终直接落在 dst。</summary>
+        public static void BoltInto(ref FastRng rng, Vector3 a, Vector3 b, int levels, float ampRatio,
+            List<Vector3> dst, List<Vector3> scratch)
+        {
+            var cur = (levels & 1) == 1 ? scratch : dst;
+            var nxt = cur == dst ? scratch : dst;
+            cur.Clear();
+            cur.Add(a);
+            cur.Add(b);
+            var disp = Vector3.Distance(a, b) * ampRatio;
+            for (var l = 0; l < levels; l++)
+            {
+                nxt.Clear();
+                for (var i = 0; i < cur.Count - 1; i++)
+                {
+                    var p = cur[i];
+                    var q = cur[i + 1];
+                    var dir = (q - p).normalized;
+                    var p1 = Vector3.Cross(dir, Vector3.up);
+                    if (p1.sqrMagnitude < 1e-4f) p1 = Vector3.Cross(dir, Vector3.right);
+                    p1.Normalize();
+                    var p2 = Vector3.Cross(dir, p1).normalized;
+                    nxt.Add(p);
+                    nxt.Add((p + q) * 0.5f
+                            + p1 * rng.Range(-1f, 1f) * disp
+                            + p2 * rng.Range(-1f, 1f) * disp * 0.7f);
+                }
+                nxt.Add(cur[cur.Count - 1]);
+                var tmp = cur;
+                cur = nxt;
+                nxt = tmp;
+                disp *= 0.68f;
+            }
+        }
+
+        /// <summary>折线细化：每段三等分，两个内分点沿垂直于该段的方向随机位移——给折线加小尺度锯齿
+        ///（像素闪电的毛刺感），否则是干净的几何多边形。</summary>
+        public static List<Vector3> Roughen(System.Random rng, List<Vector3> pts, float amp)
+        {
+            var o = new List<Vector3>(pts.Count * 3);
+            var f = new FastRng(rng.Next());
+            RoughenInto(ref f, pts, amp, o);
             return o;
         }
 
@@ -51,30 +128,11 @@ namespace SurvivalLog.ModShared
         /// 6 级=65 个点，各级都有与段长可比的位移，粗折角和细碎棱角并存——降得太快（0.6/4 级）只剩几个大弯，像根弯电线。</summary>
         public static List<Vector3> Bolt(System.Random rng, Vector3 a, Vector3 b, int levels, float ampRatio)
         {
-            var pts = new List<Vector3> { a, b };
-            var disp = Vector3.Distance(a, b) * ampRatio;
-            for (var l = 0; l < levels; l++)
-            {
-                var next = new List<Vector3>(pts.Count * 2);
-                for (var i = 0; i < pts.Count - 1; i++)
-                {
-                    var p = pts[i];
-                    var q = pts[i + 1];
-                    var dir = (q - p).normalized;
-                    var p1 = Vector3.Cross(dir, Vector3.up);
-                    if (p1.sqrMagnitude < 1e-4f) p1 = Vector3.Cross(dir, Vector3.right);
-                    p1.Normalize();
-                    var p2 = Vector3.Cross(dir, p1).normalized;
-                    next.Add(p);
-                    next.Add((p + q) * 0.5f
-                             + p1 * Range(rng, -1f, 1f) * disp
-                             + p2 * Range(rng, -1f, 1f) * disp * 0.7f);
-                }
-                next.Add(pts[pts.Count - 1]);
-                pts = next;
-                disp *= 0.68f;
-            }
-            return pts;
+            var cap = (1 << levels) + 1;
+            var o = new List<Vector3>(cap);
+            var f = new FastRng(rng.Next());
+            BoltInto(ref f, a, b, levels, ampRatio, o, new List<Vector3>(cap));
+            return o;
         }
 
         /// <summary>链电路径：起点=游戏实际开火目标（无则离塔座最近者），其后每次跳到「上一目标 hop 米内
@@ -114,15 +172,27 @@ namespace SurvivalLog.ModShared
 
         private readonly struct RibbonBuf
         {
+#if !UNITY_EDITOR
+            public readonly Il2CppStructArray<Vector3> Verts;
+            public readonly Il2CppStructArray<Vector2> Uvs;
+            public readonly Il2CppStructArray<int> Tris;
+#else
             public readonly Vector3[] Verts;
             public readonly Vector2[] Uvs;
             public readonly int[] Tris;
+#endif
 
             public RibbonBuf(int n)
             {
+#if !UNITY_EDITOR
+                Verts = new Il2CppStructArray<Vector3>(n * 8);
+                Uvs = new Il2CppStructArray<Vector2>(n * 8);
+                Tris = new Il2CppStructArray<int>((n - 1) * 36);
+#else
                 Verts = new Vector3[n * 8];
                 Uvs = new Vector2[n * 8];
                 Tris = new int[(n - 1) * 36];
+#endif
                 for (var i = 0; i < n; i++)
                 {
                     var b = i * 8;
@@ -221,7 +291,11 @@ namespace SurvivalLog.ModShared
                 mesh.RecalculateBounds();
                 return mesh;
             }
-            if (mesh == null) mesh = new Mesh { name = "TeslaRibbon" };
+            if (mesh == null)
+            {
+                mesh = new Mesh { name = "TeslaRibbon" };
+                mesh.MarkDynamic();
+            }
             else mesh.Clear();
             mesh.vertices = verts;
             mesh.uv = buf.Uvs;

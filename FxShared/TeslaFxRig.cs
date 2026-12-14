@@ -24,8 +24,10 @@ namespace SurvivalLog.ModShared
         private static bool _camValid;
         private static Vector3 _camPos;
         private static Quaternion _camRot = Quaternion.identity;
-        private static bool _camOrtho;
+        private static bool _camOrtho, _camCanCull;
         private static float _camPixelFactor;
+        private static Matrix4x4 _camVP;
+        public static Func<Camera> CameraProvider;
 
         private static Material _sharedBandSrc, _sharedCoreSrc, _sharedGlowSrc;
         private static Material _sharedBand, _sharedArcBand, _sharedCore, _sharedArcCore;
@@ -77,12 +79,17 @@ namespace SurvivalLog.ModShared
 
         public readonly Transform Model;
         public readonly Color BandColor, GlowColor;
-        public readonly Material Band, ArcBand, Core, ArcCore, Hit, Halo, BallFlash, BodyFlash;
+        public readonly Material Band, ArcBand, Core, ArcCore;
+        public Material Hit { get; private set; }
+        public Material Halo { get; private set; }
+        public Material BallFlash { get; private set; }
+        public Material BodyFlash { get; private set; }
 
         private readonly GameObject _root;
-        private readonly GameObject _fireRoot;
-        private bool _fireActive;
-        private readonly Material _glowSrc;
+        private GameObject _fireRoot;
+        private bool _fireActive, _fireReady;
+        private bool _rootActive = true;
+        private readonly Material _glowSrc, _discSrc;
         private readonly List<Material> _owned = new List<Material>();
         private readonly List<Mesh> _ownedMeshes = new List<Mesh>();
         private readonly List<GameObject> _shells = new List<GameObject>();
@@ -100,9 +107,6 @@ namespace SurvivalLog.ModShared
             _root = new GameObject("TeslaFx");
             _root.transform.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
             _root.transform.localScale = Vector3.one;
-            _fireRoot = new GameObject("Fire");
-            _fireRoot.transform.SetParent(_root.transform, false);
-            _fireRoot.SetActive(false);
 
             if (band == null || core == null || glow == null || disc == null)
                 throw new ArgumentNullException("material");
@@ -134,11 +138,28 @@ namespace SurvivalLog.ModShared
             ArcCore = _sharedArcCore;
             GlowColor = FixedGlowColor;
             _glowSrc = glow;
-            Hit = Own(disc, 3002);
+            _discSrc = disc;
+        }
+
+        public void EnsureFireReady()
+        {
+            if (_fireReady) return;
+            _fireReady = true;
+            _fireRoot = new GameObject("Fire");
+            _fireRoot.transform.SetParent(_root.transform, false);
+            _fireRoot.SetActive(_fireActive);
+            Hit = Own(_discSrc, 3002);
             Hit.SetInt("_ZTest", 8);              // Always：命中闪光盖在躯干上（闪白壳保持默认 LEqual，被前方红板正常遮挡）
-            Halo = Own(disc, 2999);
-            BallFlash = Own(disc, 3001);
-            BodyFlash = Own(disc, 3001);
+            Halo = Own(_discSrc, 2999);
+            BallFlash = Own(_discSrc, 3001);
+            BodyFlash = Own(_discSrc, 3001);
+        }
+
+        public void SetRootActive(bool active)
+        {
+            if (active == _rootActive) return;
+            _rootActive = active;
+            if (_root != null) _root.SetActive(active);
         }
 
         public void SetFireActive(bool active)
@@ -193,6 +214,7 @@ namespace SurvivalLog.ModShared
         /// <summary>挂在场景根下的面片（命中闪光/球体辉光），默认隐藏，位置朝向由绘制器每帧设。</summary>
         public MeshRenderer NewDisc(string name, Mesh mesh, Material mat, bool fireGroup = false)
         {
+            if (fireGroup && _fireRoot == null) EnsureFireReady();
             var go = new GameObject(name);
             go.transform.SetParent((fireGroup ? _fireRoot : _root).transform, false);
             go.AddComponent<MeshFilter>().sharedMesh = mesh;
@@ -269,6 +291,8 @@ namespace SurvivalLog.ModShared
             }
             _camPos = _camTransform.position;
             _camRot = _camTransform.rotation;
+            _camVP = cam.projectionMatrix * cam.worldToCameraMatrix;
+            _camCanCull = cam.targetTexture == null && (cam.cullingMask & ~(1 << 5)) != 0;
             var h = cam.pixelHeight > 0 ? cam.pixelHeight : 2160;
             _camOrtho = cam.orthographic;
             _camPixelFactor = _camOrtho
@@ -291,14 +315,50 @@ namespace SurvivalLog.ModShared
             return _camRot;
         }
 
-        /// <summary>取相机：自测覆盖 → 游戏内启用的 Game 相机（depth 最大）→ 任意相机，1s 缓存。</summary>
+        /// <summary>世界坐标是否在当前主相机视锥内（外扩 margin 防边缘闪烁）；无相机、非 3D 主相机或覆盖相机时按可见处理。</summary>
+        public static bool IsInView(Vector3 worldPos, float margin = 0.35f)
+        {
+            if (_camOverride != null) return true;
+            EnsureCameraSnapshot();
+            if (!_camValid || !_camCanCull) return true;
+            var m = _camVP;
+            var cw = m.m30 * worldPos.x + m.m31 * worldPos.y + m.m32 * worldPos.z + m.m33;
+            if (cw <= 1e-4f) return false;
+            var invW = 1f / cw;
+            var nx = (m.m00 * worldPos.x + m.m01 * worldPos.y + m.m02 * worldPos.z + m.m03) * invW;
+            var ny = (m.m10 * worldPos.x + m.m11 * worldPos.y + m.m12 * worldPos.z + m.m13) * invW;
+            var nz = (m.m20 * worldPos.x + m.m21 * worldPos.y + m.m22 * worldPos.z + m.m23) * invW;
+            var lim = 1f + margin;
+            return nx >= -lim && nx <= lim && ny >= -lim && ny <= lim && nz >= -1.2f && nz <= 1.2f;
+        }
+
+        /// <summary>取相机：自测覆盖 → 宿主提供的 3D 主相机 → Camera.main → 启用的 3D Game 相机（排除 UI 与 RenderTexture），1s 缓存。</summary>
         public static Camera ActiveCamera()
         {
             if (_camOverride != null) return _camOverride;
             var now = Time.unscaledTime;
-            if (_cam != null && now < _nextCamRefresh) return _cam;
+            if (_cam != null && _cam.isActiveAndEnabled && now < _nextCamRefresh) return _cam;
             _nextCamRefresh = now + 1f;
             _cam = null;
+            if (CameraProvider != null)
+            {
+                try
+                {
+                    var provided = CameraProvider();
+                    if (provided != null && provided.isActiveAndEnabled)
+                    {
+                        _cam = provided;
+                        return _cam;
+                    }
+                }
+                catch { }
+            }
+            var main = Camera.main;
+            if (main != null && main.isActiveAndEnabled && main.targetTexture == null)
+            {
+                _cam = main;
+                return _cam;
+            }
             var cams = Camera.allCameras;
             Camera any = null;
             for (var i = 0; i < cams.Length; i++)
@@ -306,8 +366,9 @@ namespace SurvivalLog.ModShared
                 var c = cams[i];
                 if (c == null || !c.isActiveAndEnabled) continue;
                 if (any == null) any = c;
-                if (c.cameraType != CameraType.Game) continue;
-                if (_cam == null || c.depth > _cam.depth) _cam = c;
+                if (c.cameraType != CameraType.Game || c.targetTexture != null) continue;
+                if ((c.cullingMask & ~(1 << 5)) == 0) continue;
+                if (_cam == null || c.depth < _cam.depth) _cam = c;
             }
             if (_cam == null) _cam = any;
             return _cam;
@@ -336,12 +397,14 @@ namespace SurvivalLog.ModShared
         private Mesh OwnMesh(string name)
         {
             var m = new Mesh { name = name };
+            m.MarkDynamic();
             _ownedMeshes.Add(m);
             return m;
         }
 
         private MeshFilter Ribbon(string name, Mesh mesh, Material mat, bool fireGroup, out GameObject go)
         {
+            if (fireGroup && _fireRoot == null) EnsureFireReady();
             go = new GameObject(name);
             go.transform.SetParent((fireGroup ? _fireRoot : _root).transform, false);
             var mf = go.AddComponent<MeshFilter>();

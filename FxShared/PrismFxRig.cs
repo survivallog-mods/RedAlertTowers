@@ -289,6 +289,7 @@ namespace SurvivalLog.ModShared
         private Mesh OwnMesh(string name)
         {
             var m = new Mesh { name = name };
+            m.MarkDynamic();
             _ownedMeshes.Add(m);
             return m;
         }
