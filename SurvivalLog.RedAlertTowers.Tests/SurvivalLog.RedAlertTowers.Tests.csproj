@@ -16,6 +16,7 @@
     <Compile Include="../SurvivalLog.RedAlertTowers/PrismForwardMath.cs" />
     <Compile Include="../SurvivalLog.RedAlertTowers/NuclearFuelMath.cs" />
     <Compile Include="../SurvivalLog.RedAlertTowers/NuclearPageTexts.cs" />
+    <Compile Include="../SurvivalLog.RedAlertTowers/WaveMeatMath.cs" />
   </ItemGroup>
 
   <ItemGroup>
