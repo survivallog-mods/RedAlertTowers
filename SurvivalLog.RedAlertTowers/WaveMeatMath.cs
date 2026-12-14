@@ -31,4 +31,23 @@ internal static class WaveMeatMath
         var meat = GuaranteedMeatOf(rewardSetId);
         return meat != 0 && !HasAnyMeat(alreadyGrantedIds) ? meat : 0;
     }
+
+    /// <summary>腐肉配置 ID 对应的默认中文名；非腐肉返回 null。</summary>
+    internal static string MeatNameOf(int configId) => configId switch
+    {
+        NuclearFuelMath.MeatStrip => "腐肉条",
+        NuclearFuelMath.MeatChunk => "腐肉块",
+        NuclearFuelMath.MeatSlab => "腐肉排",
+        _ => null
+    };
+
+    /// <summary>把保底腐肉条目标追加到战报「补给」文本中（沿用官方 `; 物品×1` 格式，已存在时不重复追加）。</summary>
+    internal static string AppendRewardText(string rewardText, string itemName)
+    {
+        if (string.IsNullOrEmpty(itemName)) return rewardText;
+        var entry = itemName + "×1";
+        if (string.IsNullOrEmpty(rewardText)) return entry;
+        if (rewardText.Contains(itemName)) return rewardText;
+        return rewardText + "; " + entry;
+    }
 }

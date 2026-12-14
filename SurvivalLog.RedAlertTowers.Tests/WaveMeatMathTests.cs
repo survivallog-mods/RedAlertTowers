@@ -60,4 +60,24 @@ public class WaveMeatMathTests
         Assert.Equal(0, WaveMeatMath.ResolveMissingMeat(71004, new[] { 20001, 26010 }));
         Assert.Equal(0, WaveMeatMath.ResolveMissingMeat(71011, Array.Empty<int>()));
     }
+
+    [Theory]
+    [InlineData(26008, "腐肉条")]
+    [InlineData(26009, "腐肉块")]
+    [InlineData(26010, "腐肉排")]
+    [InlineData(20001, null)]
+    [InlineData(0, null)]
+    public void MeatNameOf_MapsThreeRottenMeats(int configId, string expectedName)
+        => Assert.Equal(expectedName, WaveMeatMath.MeatNameOf(configId));
+
+    [Fact]
+    public void AppendRewardText_AppendsWithoutDuplicating()
+    {
+        Assert.Equal("铁皮×3; 娱乐杂志×1; 腐肉块×1", WaveMeatMath.AppendRewardText("铁皮×3; 娱乐杂志×1", "腐肉块"));
+        Assert.Equal("腐肉条×1", WaveMeatMath.AppendRewardText("", "腐肉条"));
+        Assert.Equal("腐肉条×1", WaveMeatMath.AppendRewardText(null, "腐肉条"));
+        Assert.Equal("铁皮×3; 腐肉排×1", WaveMeatMath.AppendRewardText("铁皮×3; 腐肉排×1", "腐肉排"));
+        Assert.Equal("铁皮×3", WaveMeatMath.AppendRewardText("铁皮×3", null));
+        Assert.Equal("铁皮×3", WaveMeatMath.AppendRewardText("铁皮×3", ""));
+    }
 }

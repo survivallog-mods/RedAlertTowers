@@ -15,23 +15,33 @@ internal static class WaveMeatGuarantee
     [ThreadStatic] private static int _pendingMeatId;
     [ThreadStatic] private static int _fallbackMeatId;
     [ThreadStatic] private static int _activeRewardSetId;
+    private static int _reportMeatId;
 
-    private static bool HasAnyMeat(Il2CppSystem.Collections.Generic.Dictionary<int, int> dict)
+    private static int FirstMeatOf(Il2CppSystem.Collections.Generic.Dictionary<int, int> dict)
     {
-        if (dict == null) return false;
-        return dict.ContainsKey(NuclearFuelMath.MeatStrip)
-               || dict.ContainsKey(NuclearFuelMath.MeatChunk)
-               || dict.ContainsKey(NuclearFuelMath.MeatSlab);
+        if (dict == null) return 0;
+        if (dict.ContainsKey(NuclearFuelMath.MeatStrip)) return NuclearFuelMath.MeatStrip;
+        if (dict.ContainsKey(NuclearFuelMath.MeatChunk)) return NuclearFuelMath.MeatChunk;
+        if (dict.ContainsKey(NuclearFuelMath.MeatSlab)) return NuclearFuelMath.MeatSlab;
+        return 0;
     }
 
-    private static bool HasAnyMeat(Il2CppSystem.Collections.Generic.List<int> list)
+    private static bool HasAnyMeat(Il2CppSystem.Collections.Generic.Dictionary<int, int> dict) => FirstMeatOf(dict) != 0;
+
+    private static int FirstMeatOf(Il2CppSystem.Collections.Generic.List<int> list)
     {
-        if (list == null) return false;
+        if (list == null) return 0;
         for (var i = 0; i < list.Count; i++)
         {
-            if (NuclearFuelMath.IsMeat(list[i])) return true;
+            if (NuclearFuelMath.IsMeat(list[i])) return list[i];
         }
-        return false;
+        return 0;
+    }
+
+    private static string ResolveMeatName(int meatId)
+    {
+        var local = BaseSingleton<ConfigManager>.Instance?.Get_Config_Item(meatId)?.ItemName_Local;
+        return string.IsNullOrEmpty(local) ? WaveMeatMath.MeatNameOf(meatId) : local;
     }
 
     private static void GrantFallback(int rewardSetId, int meatId, Il2CppSystem.Collections.Generic.Dictionary<int, int> mergedRewardItems)
@@ -58,6 +68,7 @@ internal static class WaveMeatGuarantee
         var notifyDict = new Il2CppSystem.Collections.Generic.Dictionary<int, int>();
         notifyDict[meatId] = 1;
         EventDispatcherTools.NotifyGlobal(EnumNotify_ItemBag.ItemAddedNotify, notifyDict);
+        _reportMeatId = meatId;
         RedAlertTowersPlugin.Trace($"[WaveMeat] fallback rs={rewardSetId} meat={meatId} added={added}");
     }
 
@@ -83,7 +94,14 @@ internal static class WaveMeatGuarantee
             {
                 if (__0 == null) return;
                 var meat = WaveMeatMath.GuaranteedMeatOf(__0.ID);
-                if (meat == 0 || HasAnyMeat(__1)) return;
+                if (meat == 0) return;
+                _reportMeatId = 0;
+                var existing = FirstMeatOf(__1);
+                if (existing != 0)
+                {
+                    _reportMeatId = existing;
+                    return;
+                }
                 _pendingMeatId = meat;
                 _fallbackMeatId = meat;
                 _activeRewardSetId = __0.ID;
@@ -136,17 +154,48 @@ internal static class WaveMeatGuarantee
                 var meatId = _pendingMeatId;
                 _pendingMeatId = 0;
                 if (__result == null) return;
-                if (HasAnyMeat(__result))
+                var naturalMeat = FirstMeatOf(__result);
+                if (naturalMeat != 0)
                 {
-                    RedAlertTowersPlugin.Trace($"[WaveMeat] natural rs={_activeRewardSetId}");
+                    _reportMeatId = naturalMeat;
+                    RedAlertTowersPlugin.Trace($"[WaveMeat] natural rs={_activeRewardSetId} meat={naturalMeat}");
                     return;
                 }
                 __result.Add(meatId);
+                _reportMeatId = meatId;
                 RedAlertTowersPlugin.Trace($"[WaveMeat] guaranteed rs={_activeRewardSetId} meat={meatId}");
             }
             catch (Exception e)
             {
                 RedAlertTowersPlugin.Trace($"[WaveMeat] roll-postfix: {e.GetType().Name}: {e.Message} rs={_activeRewardSetId}");
+            }
+        }
+    }
+
+    [HarmonyPatch]
+    private static class ReportOpenPatch
+    {
+        private static MethodBase TargetMethod() =>
+            AccessTools.Method(typeof(GameCore.HotUpdate.ReduxUI.Ac_TowerWaveReport_WebOpen), "SendAction", new[]
+            {
+                typeof(int), typeof(int), typeof(int), typeof(int), typeof(string), typeof(bool)
+            });
+
+        private static void Prefix(ref string __4)
+        {
+            var meatId = _reportMeatId;
+            _reportMeatId = 0;
+            if (meatId == 0) return;
+            if (RedAlertTowersPlugin.Enabled != null && !RedAlertTowersPlugin.Enabled.Value) return;
+            try
+            {
+                var name = ResolveMeatName(meatId);
+                __4 = WaveMeatMath.AppendRewardText(__4, name);
+                RedAlertTowersPlugin.Trace($"[WaveMeat] report-append meat={meatId} name={name}");
+            }
+            catch (Exception e)
+            {
+                RedAlertTowersPlugin.Trace($"[WaveMeat] report-append: {e.GetType().Name}: {e.Message} meat={meatId}");
             }
         }
     }
