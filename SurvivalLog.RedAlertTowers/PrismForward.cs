@@ -171,7 +171,7 @@ internal static class PrismForward
     internal static class PrismHitCapturePatch
     {
         private static MethodBase TargetMethod() =>
-            AccessTools.Method(typeof(Zombie), "TakeHpDamage", new[] { typeof(int) });
+            AccessTools.Method(typeof(Zombie), "TakeHpDamage", new[] { typeof(int), typeof(float) });
 
         private static void Prefix(Zombie __instance)
         {

@@ -226,7 +226,7 @@ Spec：`docs/superpowers/specs/2026-12-07-nuclear-reactor-design.md`；决策记
   - 悬停 buff 行：postfix `FurnitureHeadBar::ShowHp(Int32,Int32,Boolean,Int32)`（0x3040070）；postfix `FurnitureHeadBar::OnLogicUpdate(Single)`（0x303BD10）
   - 光棱塔开火：prefix / postfix / finalizer `TowerCombatManager::FireDevice(Furniture,TowerDeviceComponent,IReadOnlyList<Int64>)`（同装时与囤鼠桃园的 `FireDevicePatch` 同方法，不挂顺序属性，顺序无关已论证，见 `PrismForward` 类头）；线圈开火窗口：同方法 prefix / postfix（`CoilFirePipeline.CoilFireDevicePatch`，同样不挂顺序属性，§8 未登记）
   - 线圈单笔耗电：prefix `PowerManager::ConsumeStoredPower(Single)`、`TowerDeviceComponent::RecordFireConsumption(Single,Single)`（`CoilPowerCostPatch` / `CoilPowerRecordPatch`；§8 未登记）
-  - 实际受击捕获（只读）：prefix `Zombie::TakeHpDamage(Int32)` ×2（`CoilHitCapturePatch` / `PrismHitCapturePatch`，各记各的状态互不依赖；§8 未登记）
+  - 实际受击捕获（只读）：prefix `Zombie::TakeHpDamage(Int32,Single)` ×2（`CoilHitCapturePatch` / `PrismHitCapturePatch`，各记各的状态互不依赖；第二参 ampScale 为游戏 12-16 更新新增，签名钉死，游戏更新后须核对；§8 未登记）
   - 光棱塔命中音：postfix `TowerDefenseShowManager::PlayStrikeFx`（`PrismHitSoundPatch`；§8 未登记）
   - 被全部僵尸咬：prefix / postfix `TowerCombatManager::ApplyZombieBite(Zombie)`（`BiteWindowPatch`；postfix 锚点 §8 已登记，本仓新增的只有 prefix，prefix §8 未登记；同装时与囤鼠桃园的 `ApplyZombieBitePatch`（尖刺反伤入账）同方法、互不依赖）；postfix `TowerCombatManager::GetDeviceBiteDamage(Int32,Int32)`（`DeviceBiteDamagePatch`；§8 未登记）
   - 模型供货：postfix `BattleResource::LoadGameObject` ×3 重载（1 / 3 / 5 参；`TowerModelSupply`。现行 RVA 见囤鼠桃园 `ArrowTowerModel` 类头 spike 结论；10-23 gamekb 的 0x2EE3910 已漂移）。核电站复用同三个后缀，12-05 基线（gamekb `2026-12-05_27111138`）的 RVA：三参重载（string, GameObject, bool）0x2FF4790、五参重载 0x2FF42A0、单参重载 0x2FF49D0（dump.cs:363388 起）
@@ -243,7 +243,7 @@ Spec：`docs/superpowers/specs/2026-12-07-nuclear-reactor-design.md`；决策记
     - 类型所在命名空间（moddeps.json 按全名登记）：`Furniture` / `PowerManager` 在 `GameCore.HotUpdate.Battle.Logic`，`Reducer_Web_FuelGenerator` / `WebUI_FuelGenerator` 在 `GameCore.HotUpdate.ReduxUI`
 - **非挂点直调**：
   - `TowerDeviceComponent::OnInit(Int32)`（0x30CC820；官方公开方法，由 `CoilLink` 巡检直接调用重快照组件攻击力，不走 Harmony）
-  - `Zombie::TakeHpDamage(Int32)`（光棱塔扩散伤害直调，不挂不改）
+  - `Zombie::TakeHpDamage(Int32,Single)`（光棱塔扩散伤害直调，不挂不改）
   - `TowerCombatManager::TickDevices`（0x2910270，11-19 build）只读实证：计时器往上加、调 `FireDevice` 前不看目标；2026-12-03 起另直调 `TowerDeviceComponent::RerollAttackInterval()`、`PowerManager::ConsumeStoredPower(Single)`（static `GetPowerCostGroupRatio`）、`TowerDeviceComponent::RecordFireConsumption(Single,Single)`（支援塔的冷却与电费）
   - 光棱塔扩散的表现同步直调 `TowerDefenseShowManager::OnDeviceFired`、命中音直调 `TowerDefenseShowManager::PlayDeviceHitSfx`（§8 未登记，见 `PrismForward` / `PrismHitSound` 类头）
   - 失联模型自愈直调 `AgentModelManager::CreateFurnitureShow`（参数逐位考证见 `DefenseShared/DeviceModelHeal.cs` 类头，dump.cs 2026-10-23_26157732；§8 未登记）

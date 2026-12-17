@@ -81,7 +81,7 @@ internal static class CoilFirePipeline
     internal static class CoilHitCapturePatch
     {
         private static MethodBase TargetMethod() =>
-            AccessTools.Method(typeof(Zombie), "TakeHpDamage", new[] { typeof(int) });
+            AccessTools.Method(typeof(Zombie), "TakeHpDamage", new[] { typeof(int), typeof(float) });
 
         private static void Prefix(Zombie __instance)
         {
