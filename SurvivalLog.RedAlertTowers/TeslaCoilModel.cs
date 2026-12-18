@@ -210,7 +210,7 @@ internal static class TeslaCoilModel
                 var m = isMetal ? _sharedMetalMat : _sharedBodyMat;
                 if (m == null)
                 {
-                    m = new Material(_urpLit);
+                    m = CloneLit(_urpLit);
                     var albedo = isMetal ? _albedo2 : _albedo1;
                     var ao = isMetal ? _ao2 : _ao1;
                     if (albedo != null) m.SetTexture("_BaseMap", albedo);
@@ -266,7 +266,8 @@ internal static class TeslaCoilModel
         catch { return null; }
     }
 
-    /// <summary>场景内任一 URP Lit 材质作克隆模板（internal：光棱塔 PrismTowerModel 复用）。</summary>
+    /// <summary>场景内任一 URP Lit 材质作克隆模板（internal：光棱塔 PrismTowerModel 复用）。选到的模板记一行 trace——
+    /// 它是玩家场景里顺手抓的，各家不同，塔身颜色出问题先看这行。</summary>
     internal static Material FindLit()
     {
         Material fallback = null;
@@ -276,13 +277,41 @@ internal static class TeslaCoilModel
             var m = rs[i] != null ? rs[i].sharedMaterial : null;
             if (m == null || m.shader == null) continue;
             var sn = m.shader.name;
-            if (sn == "Universal Render Pipeline/Lit") return m;
+            if (sn == "Universal Render Pipeline/Lit") return TraceTemplate(m);
             if (fallback == null && sn != null
                 && sn.IndexOf("Universal Render Pipeline", StringComparison.OrdinalIgnoreCase) >= 0
                 && m.HasProperty("_BaseColor"))
                 fallback = m;
         }
-        return fallback;
+        return TraceTemplate(fallback);
+    }
+
+    /// <summary>从模板克隆本 mod 自己的材质，并抹掉模板带来的颜色项：模板带着的自发光、细节贴图会乘进底色，底图 UV 也照模板的平铺走——
+    /// 玩家场景里抓到什么材质不一定，塔就跟着整体发黄或发别的色（2026-12-18 玩家反馈）。金属 / 高光贴图故意不动：作者机器上
+    /// 模板是油桶材质，观感全靠它的金属贴图（抹掉后下面设的 _Metallic 0.70 生效，夜里镜组发黑，2026-12-19 实机「太暗了」）。</summary>
+    internal static Material CloneLit(Material template)
+    {
+        var m = new Material(template);
+        m.DisableKeyword("_EMISSION");
+        m.SetColor("_EmissionColor", Color.black);
+        m.DisableKeyword("_DETAIL_MULX2");
+        m.DisableKeyword("_DETAIL_LQ");
+        m.DisableKeyword("_DETAIL_HI");
+        m.SetTexture("_DetailAlbedoMap", null);
+        m.SetTexture("_DetailNormalMap", null);
+        m.SetTexture("_DetailMask", null);
+        m.SetVector("_BaseMap_ST", new Vector4(1f, 1f, 0f, 0f));
+        return m;
+    }
+
+    private static Material TraceTemplate(Material m)
+    {
+        if (m != null)
+            Trace("[Lit] template name=" + m.name + " shader=" + m.shader.name + " queue=" + m.renderQueue
+                  + " emission=" + m.IsKeywordEnabled("_EMISSION")
+                  + " metallicMap=" + (m.GetTexture("_MetallicGlossMap") != null)
+                  + " detail=" + (m.GetTexture("_DetailAlbedoMap") != null));
+        return m;
     }
 
     private static void Trace(string s) => RedAlertTowersPlugin.Trace(s);

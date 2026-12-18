@@ -199,7 +199,8 @@ internal static class PrismTowerModel
                     m = _sharedGlassMat;
                     if (m == null)
                     {
-                        m = new Material(_urpLit) { name = "Prism_Glass" };
+                        m = TeslaCoilModel.CloneLit(_urpLit);
+                        m.name = "Prism_Glass";
                         if (_albedo3 != null) m.SetTexture("_BaseMap", _albedo3);
                         m.SetColor("_BaseColor", new Color(1f, 1f, 1f, 0.55f));
                         m.SetFloat("_Metallic", 0.20f);
@@ -216,7 +217,8 @@ internal static class PrismTowerModel
                     m = isBody ? _sharedBodyMat : _sharedMetalMat;
                     if (m == null)
                     {
-                        m = new Material(_urpLit) { name = isBody ? "Prism_Body" : "Prism_Metal" };
+                        m = TeslaCoilModel.CloneLit(_urpLit);
+                        m.name = isBody ? "Prism_Body" : "Prism_Metal";
                         var albedo = isBody ? _albedo1 : _albedo2;
                         var normal = isBody ? _normal1 : _normal2;
                         var ao = isBody ? _ao1 : _ao2;
