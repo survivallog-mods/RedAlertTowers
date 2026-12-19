@@ -9,7 +9,7 @@ using Object = UnityEngine.Object;
 namespace SurvivalLog.RedAlertTowers;
 
 /// <summary>磁暴线圈模型供应：拦截 BattleResource.LoadGameObject 的 P_TeslaCoil 请求，
-/// 用 bundle 里的 prefab 实例化，克隆游戏 URP Lit 绑 bundle 贴图，补官方模型根契约（DeviceModel，缺了就点不选），
+/// 用 bundle 里的 prefab 实例化，绑 bundle 贴图（材质由 TowerMaterials 用游戏 URP Lit 着色器 + 写死参数现场建），补官方模型根契约（DeviceModel，缺了就点不选），
 /// 挂攻击特效组件。</summary>
 internal static class TeslaCoilModel
 {
@@ -26,8 +26,8 @@ internal static class TeslaCoilModel
 
     private static AssetBundle _bundle;
     private static Texture2D _albedo1, _normal1, _ao1, _albedo2, _ao2;
-    private static Material _urpLit, _sharedMetalMat, _sharedBodyMat;
-    private static bool _loaded, _armed, _loadTraced, _matTraced;
+    private static Material _sharedMetalMat, _sharedBodyMat;
+    private static bool _loaded, _armed, _loadTraced;
     private static int _spawned;
 
     internal static void Arm() => _armed = true;
@@ -64,7 +64,7 @@ internal static class TeslaCoilModel
                 inst.transform.localScale = Vector3.one * InstallScale;
             }
 
-            ApplyMaterials(inst, force: false);
+            ApplyMaterials(inst);
             var contract = DeviceModel.Finalize(inst, CoilShape, "coil", out _);   // 官方根契约（选取/耐久/修理/藤蔓的前提）
             AttachFx(inst);                                                        // 特效壳后挂：不进 ModelAnimator.Renderers
             if (!_contractTraced)
@@ -182,25 +182,12 @@ internal static class TeslaCoilModel
         _ao2 = LoadTex("Assets/TeslaCoilExternal/textures/07___Default_1002_AO.jpg");
     }
 
-    internal static void ApplyMaterials(GameObject inst, bool force)
+    /// <summary>按节点原材质名定角色：带 Metal / Ball 的是金属件（1002），其余是身体（1001）。参数写死在 Spec 里，
+    /// 观感只在这里调；金属度压低不取 0.70——纯金属面夜里没有可反射的环境会发黑（2026-12-19 实机）。</summary>
+    internal static void ApplyMaterials(GameObject inst)
     {
         try
         {
-            if (_urpLit == null || force)
-            {
-                _urpLit = FindLit();
-                _sharedMetalMat = null;
-                _sharedBodyMat = null;
-            }
-            if (_urpLit == null)
-            {
-                if (!_matTraced)
-                {
-                    _matTraced = true;
-                    Trace("[Coil] 找不到 URP Lit 模板，保留占位材质（可能显示异常）");
-                }
-                return;
-            }
             var rs = inst.GetComponentsInChildren<MeshRenderer>();
             for (var i = 0; i < rs.Length; i++)
             {
@@ -210,34 +197,12 @@ internal static class TeslaCoilModel
                 var m = isMetal ? _sharedMetalMat : _sharedBodyMat;
                 if (m == null)
                 {
-                    m = CloneLit(_urpLit);
-                    var albedo = isMetal ? _albedo2 : _albedo1;
-                    var ao = isMetal ? _ao2 : _ao1;
-                    if (albedo != null) m.SetTexture("_BaseMap", albedo);
-                    if (ao != null)
-                    {
-                        m.SetTexture("_OcclusionMap", ao);
-                        m.EnableKeyword("_OCCLUSIONMAP");
-                    }
-                    if (isMetal)
-                    {
-                        m.SetColor("_BaseColor", Color.white);
-                        m.SetFloat("_Metallic", 0.70f);
-                        m.SetFloat("_Smoothness", 0.74f);
-                        _sharedMetalMat = m;
-                    }
-                    else
-                    {
-                        m.SetColor("_BaseColor", new Color(1.55f, 1.40f, 1.40f));
-                        m.SetFloat("_Metallic", 0.10f);
-                        m.SetFloat("_Smoothness", 0.45f);
-                        if (_normal1 != null)
-                        {
-                            m.SetTexture("_BumpMap", _normal1);
-                            m.EnableKeyword("_NORMALMAP");
-                        }
-                        _sharedBodyMat = m;
-                    }
+                    m = TowerMaterials.Create(isMetal
+                        ? new TowerMaterials.Spec("Coil_Metal", Color.white, 0.20f, 0.55f, _albedo2, null, _ao2)
+                        : new TowerMaterials.Spec("Coil_Body", new Color(1.55f, 1.40f, 1.40f), 0.05f, 0.40f, _albedo1, _normal1, _ao1));
+                    if (m == null) return;   // 着色器没拿到：保留模型包的占位材质，原因见 [Lit] 那行 trace
+                    if (isMetal) _sharedMetalMat = m;
+                    else _sharedBodyMat = m;
                 }
                 r.sharedMaterial = m;
             }
@@ -264,54 +229,6 @@ internal static class TeslaCoilModel
             return o == null ? null : o.TryCast<Texture2D>();
         }
         catch { return null; }
-    }
-
-    /// <summary>场景内任一 URP Lit 材质作克隆模板（internal：光棱塔 PrismTowerModel 复用）。选到的模板记一行 trace——
-    /// 它是玩家场景里顺手抓的，各家不同，塔身颜色出问题先看这行。</summary>
-    internal static Material FindLit()
-    {
-        Material fallback = null;
-        var rs = Object.FindObjectsOfType<Renderer>();
-        for (var i = 0; i < rs.Length; i++)
-        {
-            var m = rs[i] != null ? rs[i].sharedMaterial : null;
-            if (m == null || m.shader == null) continue;
-            var sn = m.shader.name;
-            if (sn == "Universal Render Pipeline/Lit") return TraceTemplate(m);
-            if (fallback == null && sn != null
-                && sn.IndexOf("Universal Render Pipeline", StringComparison.OrdinalIgnoreCase) >= 0
-                && m.HasProperty("_BaseColor"))
-                fallback = m;
-        }
-        return TraceTemplate(fallback);
-    }
-
-    /// <summary>从模板克隆本 mod 自己的材质，并抹掉模板带来的颜色项：模板带着的自发光、细节贴图会乘进底色，底图 UV 也照模板的平铺走——
-    /// 玩家场景里抓到什么材质不一定，塔就跟着整体发黄或发别的色（2026-12-18 玩家反馈）。金属 / 高光贴图故意不动：作者机器上
-    /// 模板是油桶材质，观感全靠它的金属贴图（抹掉后下面设的 _Metallic 0.70 生效，夜里镜组发黑，2026-12-19 实机「太暗了」）。</summary>
-    internal static Material CloneLit(Material template)
-    {
-        var m = new Material(template);
-        m.DisableKeyword("_EMISSION");
-        m.SetColor("_EmissionColor", Color.black);
-        m.DisableKeyword("_DETAIL_MULX2");
-        m.DisableKeyword("_DETAIL_LQ");
-        m.DisableKeyword("_DETAIL_HI");
-        m.SetTexture("_DetailAlbedoMap", null);
-        m.SetTexture("_DetailNormalMap", null);
-        m.SetTexture("_DetailMask", null);
-        m.SetVector("_BaseMap_ST", new Vector4(1f, 1f, 0f, 0f));
-        return m;
-    }
-
-    private static Material TraceTemplate(Material m)
-    {
-        if (m != null)
-            Trace("[Lit] template name=" + m.name + " shader=" + m.shader.name + " queue=" + m.renderQueue
-                  + " emission=" + m.IsKeywordEnabled("_EMISSION")
-                  + " metallicMap=" + (m.GetTexture("_MetallicGlossMap") != null)
-                  + " detail=" + (m.GetTexture("_DetailAlbedoMap") != null));
-        return m;
     }
 
     private static void Trace(string s) => RedAlertTowersPlugin.Trace(s);

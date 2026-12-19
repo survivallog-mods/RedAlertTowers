@@ -9,7 +9,8 @@ using Object = UnityEngine.Object;
 namespace SurvivalLog.RedAlertTowers;
 
 /// <summary>光棱塔模型供应：拦截 BattleResource.LoadGameObject 的 P_PrismTower 请求，
-/// 用 bundle 里的 prefab 实例化，克隆游戏 URP Lit 绑 bundle 贴图（按节点名定角色），补官方模型根契约
+/// 用 bundle 里的 prefab 实例化，绑 bundle 贴图（按节点名定角色；材质由 TowerMaterials 用游戏 URP Lit 着色器 + 写死参数现场建），
+/// 补官方模型根契约
 ///（DeviceModel，缺了就点不选），挂特效组件。退回主菜单后资源被引擎回收时自动从 bundle 重载（同线圈）。</summary>
 internal static class PrismTowerModel
 {
@@ -28,8 +29,8 @@ internal static class PrismTowerModel
 
     private static AssetBundle _bundle;
     private static Texture2D _albedo1, _normal1, _ao1, _albedo2, _normal2, _ao2, _albedo3;
-    private static Material _urpLit, _sharedBodyMat, _sharedMetalMat, _sharedGlassMat;
-    private static bool _loaded, _armed, _loadTraced, _matTraced;
+    private static Material _sharedBodyMat, _sharedMetalMat, _sharedGlassMat;
+    private static bool _loaded, _armed, _loadTraced;
     private static int _spawned;
 
     internal static void Arm() => _armed = true;
@@ -66,7 +67,7 @@ internal static class PrismTowerModel
                 inst.transform.localScale = Vector3.one * InstallScale;
             }
 
-            ApplyMaterials(inst, force: false);
+            ApplyMaterials(inst);
             var contract = DeviceModel.Finalize(inst, PrismShape, "prism", out _);   // 官方根契约（选取/耐久/修理/藤蔓的前提）
             AttachFx(inst);                                                         // 特效后挂：不进 ModelAnimator.Renderers
             if (!_contractTraced)
@@ -165,28 +166,13 @@ internal static class PrismTowerModel
         _albedo3 = LoadTex(TexDir + "1003_albedo.jpg");
     }
 
-    /// <summary>按节点名绑材质（与离线自测 / 图标的 EGPrismMaterials.Apply 同一套参数）：Body=1001 偏红金属感弱；
-    /// HeadLower / MirrorFrame=1002 金属；PillarGlass / MirrorGlass=1003 透明（_Surface=1、α0.55、不写深度、透明队列）。</summary>
-    internal static void ApplyMaterials(GameObject inst, bool force)
+    /// <summary>按节点名绑材质（贴图与离线自测 / 图标的 EGPrismMaterials.Apply 同一套）：Body=1001；HeadLower / MirrorFrame=1002 金属件；
+    /// PillarGlass / MirrorGlass=1003。参数写死在 Spec 里，观感只在这里调；金属度压低不取 0.70——纯金属面夜里没有可反射的环境会发黑
+    ///（2026-12-19 实机）。玻璃也按不透明面建（TowerMaterials 只出不透明面）。</summary>
+    internal static void ApplyMaterials(GameObject inst)
     {
         try
         {
-            if (_urpLit == null || force)
-            {
-                _urpLit = TeslaCoilModel.FindLit();
-                _sharedBodyMat = null;
-                _sharedMetalMat = null;
-                _sharedGlassMat = null;
-            }
-            if (_urpLit == null)
-            {
-                if (!_matTraced)
-                {
-                    _matTraced = true;
-                    Trace("[Prism] 找不到 URP Lit 模板，保留占位材质（可能显示异常）");
-                }
-                return;
-            }
             var rs = inst.GetComponentsInChildren<MeshRenderer>();
             for (var i = 0; i < rs.Length; i++)
             {
@@ -199,15 +185,8 @@ internal static class PrismTowerModel
                     m = _sharedGlassMat;
                     if (m == null)
                     {
-                        m = TeslaCoilModel.CloneLit(_urpLit);
-                        m.name = "Prism_Glass";
-                        if (_albedo3 != null) m.SetTexture("_BaseMap", _albedo3);
-                        m.SetColor("_BaseColor", new Color(1f, 1f, 1f, 0.55f));
-                        m.SetFloat("_Metallic", 0.20f);
-                        m.SetFloat("_Smoothness", 0.85f);
-                        m.SetFloat("_Surface", 1f);
-                        m.SetFloat("_ZWrite", 0f);
-                        m.renderQueue = (int)UnityEngine.Rendering.RenderQueue.Transparent;
+                        m = TowerMaterials.Create(new TowerMaterials.Spec("Prism_Glass", Color.white, 0f, 0.80f, _albedo3));
+                        if (m == null) return;   // 着色器没拿到：保留模型包的占位材质，原因见 [Lit] 那行 trace
                         _sharedGlassMat = m;
                     }
                 }
@@ -217,25 +196,10 @@ internal static class PrismTowerModel
                     m = isBody ? _sharedBodyMat : _sharedMetalMat;
                     if (m == null)
                     {
-                        m = TeslaCoilModel.CloneLit(_urpLit);
-                        m.name = isBody ? "Prism_Body" : "Prism_Metal";
-                        var albedo = isBody ? _albedo1 : _albedo2;
-                        var normal = isBody ? _normal1 : _normal2;
-                        var ao = isBody ? _ao1 : _ao2;
-                        if (albedo != null) m.SetTexture("_BaseMap", albedo);
-                        if (normal != null)
-                        {
-                            m.SetTexture("_BumpMap", normal);
-                            m.EnableKeyword("_NORMALMAP");
-                        }
-                        if (ao != null)
-                        {
-                            m.SetTexture("_OcclusionMap", ao);
-                            m.EnableKeyword("_OCCLUSIONMAP");
-                        }
-                        m.SetColor("_BaseColor", isBody ? new Color(1.55f, 1.40f, 1.40f) : new Color(1.08f, 1.08f, 1.08f));
-                        m.SetFloat("_Metallic", isBody ? 0.10f : 0.70f);
-                        m.SetFloat("_Smoothness", isBody ? 0.45f : 0.74f);
+                        m = TowerMaterials.Create(isBody
+                            ? new TowerMaterials.Spec("Prism_Body", new Color(1.55f, 1.40f, 1.40f), 0.05f, 0.40f, _albedo1, _normal1, _ao1)
+                            : new TowerMaterials.Spec("Prism_Metal", new Color(1.08f, 1.08f, 1.08f), 0.20f, 0.55f, _albedo2, _normal2, _ao2));
+                        if (m == null) return;
                         if (isBody) _sharedBodyMat = m;
                         else _sharedMetalMat = m;
                     }
