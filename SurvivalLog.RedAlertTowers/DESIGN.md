@@ -228,7 +228,7 @@ Spec：`docs/superpowers/specs/2026-12-07-nuclear-reactor-design.md`；决策记
 - **Harmony 挂钩点**（改挂必须同步 `suite/tools/gamekb/moddeps.json`，套件硬规则）：
   - 悬停 buff 行：postfix `FurnitureHeadBar::ShowHp(Int32,Int32,Boolean,Int32)`（0x3040070）；postfix `FurnitureHeadBar::OnLogicUpdate(Single)`（0x303BD10）
   - 光棱塔开火：prefix / postfix / finalizer `TowerCombatManager::FireDevice(Furniture,TowerDeviceComponent,IReadOnlyList<Int64>)`（同装时与囤鼠桃园的 `FireDevicePatch` 同方法，不挂顺序属性，顺序无关已论证，见 `PrismForward` 类头）；线圈开火窗口：同方法 prefix / postfix（`CoilFirePipeline.CoilFireDevicePatch`，同样不挂顺序属性，§8 未登记）
-  - 线圈单笔耗电：prefix `PowerManager::ConsumeStoredPower(Single)`、`TowerDeviceComponent::RecordFireConsumption(Single,Single)`（`CoilPowerCostPatch` / `CoilPowerRecordPatch`；§8 未登记）
+  - 线圈单笔耗电：prefix `PowerManager::ConsumeStoredPower(Single)`、`TowerDeviceComponent::RecordFireConsumption(Single,Single)`（`CoilPowerCostPatch` / `CoilPowerRecordPatch`；返回值游戏 12-24 起由 Void 改 Single（实际扣电量，官方 FireDevice 不读返回值），光棱塔支援电费在 `PrismForward.SpendSupporters` 直调同签名、v1.3.8 重编适配；§8 未登记）
   - 实际受击捕获（只读）：prefix `Zombie::TakeHpDamage(Int32,Single)` ×2（`CoilHitCapturePatch` / `PrismHitCapturePatch`，各记各的状态互不依赖；第二参 ampScale 为游戏 12-16 更新新增，签名钉死，游戏更新后须核对；§8 未登记）
   - 光棱塔命中音：postfix `TowerDefenseShowManager::PlayStrikeFx`（`PrismHitSoundPatch`；§8 未登记）
   - 被全部僵尸咬：prefix / postfix `TowerCombatManager::ApplyZombieBite(Zombie)`（`BiteWindowPatch`；postfix 锚点 §8 已登记，本仓新增的只有 prefix，prefix §8 未登记；同装时与囤鼠桃园的 `ApplyZombieBitePatch`（尖刺反伤入账）同方法、互不依赖）；postfix `TowerCombatManager::GetDeviceBiteDamage(Int32,Int32)`（`DeviceBiteDamagePatch`；§8 未登记）
